@@ -1,0 +1,70 @@
+---
+title: "Pi"
+description: "Gunakan model Console dan Go dari agen pengodean Pi."
+---
+
+[Pi](https://pi.dev) menyertakan penyedia OpenCode untuk bayar sesuai pemakaian dan Go. Pi memilih API yang tepat untuk
+setiap model berbayar atau Go. Model chat tingkat gratis memerlukan OpenCode dan mengembalikan HTTP `403` dari Pi.
+
+<Callout>
+  [Console CLI](/console/harnesses#console-cli) menyiapkan Pi dengan satu perintah, termasuk kebijakan ruang kerja, server
+  MCP, keahlian, dan instruksi. Jalankan `npx @opencode/console setup pi`. Langkah di bawah menyiapkannya secara manual.
+</Callout>
+
+| Penyedia      | Paket         |
+| ------------- | ------------- |
+| `opencode`    | Bayar sesuai pemakaian |
+| `opencode-go` | Go            |
+
+## Konfigurasi
+
+Kedua penyedia membaca kunci dari `OPENCODE_API_KEY`. Buat [kunci API pribadi](/console/harnesses#get-an-api-key).
+
+```bash
+export OPENCODE_API_KEY="oc_sk_..."
+pi --model opencode/claude-sonnet-5-5
+```
+
+Anda juga dapat menjalankan `/login` di Pi lalu memilih penyedia. Pi menyimpan kunci di `~/.pi/agent/auth.json`.
+
+```text
+/login opencode
+```
+
+## Go
+
+Gunakan penyedia `opencode-go` dengan kunci dari ruang kerja yang memiliki langganan [Go](/console/go).
+
+```bash
+pi --model opencode-go/kimi-k3
+```
+
+## Model
+
+Pilih model sebagai `<provider>/<model-id>`, menggunakan ID dari tabel [Console](/console/models#endpoints) atau
+[Go](/console/go#endpoints). Tampilkan daftar model yang dikenal Pi dengan `--list-models`.
+
+```bash
+pi --list-models opencode-go
+```
+
+Atur bawaan di `~/.pi/agent/settings.json`, atau tekan `Ctrl+S` di pemilih `/model`.
+
+```json title="~/.pi/agent/settings.json"
+{
+  "defaultProvider": "opencode-go",
+  "defaultModel": "kimi-k3"
+}
+```
+
+Jalankan `pi update --models` saat model Console baru belum muncul.
+
+## Console MCP
+
+Pi v0.99.0 dan yang lebih baru mendukung MCP. Tambahkan server [Console MCP](/console/harnesses#console-mcp), lalu masuk dari
+browser.
+
+```bash
+pi mcp add opencode-console --url https://opencode.ai/console/mcp
+pi mcp login opencode-console
+```

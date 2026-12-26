@@ -1,0 +1,93 @@
+---
+title: "AI SDK"
+description: "Panggil model OpenCode dari AI SDK dengan @opencode/ai-sdk-provider, dan baca biaya setiap permintaan."
+---
+
+[`@opencode/ai-sdk-provider`](https://www.npmjs.com/package/@opencode/ai-sdk-provider) memanggil model OpenCode dari
+[AI SDK](https://ai-sdk.dev). Paket ini mengirim permintaan setiap model dalam API model itu sendiri dan mengembalikan biaya permintaan tersebut.
+
+```bash
+npm install @opencode/ai-sdk-provider ai
+```
+
+```ts
+import { opencode } from "@opencode/ai-sdk-provider"
+import { generateText } from "ai"
+
+const { text } = await generateText({
+  model: opencode("kimi-k3"),
+  prompt: "Say hi",
+})
+```
+
+## Autentikasi
+
+Penyedia membaca [kunci API pribadi](/console/api#personal-api-keys) atau
+[kunci akun layanan](/console/api#service-accounts) dari `OPENCODE_API_KEY`. Untuk meneruskan sendiri, buat penyedia
+dengan `createOpenCode`.
+
+```ts
+import { createOpenCode } from "@opencode/ai-sdk-provider"
+
+const opencode = createOpenCode({ apiKey: process.env.MY_OPENCODE_KEY })
+```
+
+## Model
+
+`opencode(model)` menerima ID model apa pun dari [daftar model](/console/api/models). Paket ini memanggil model Claude
+melalui Messages, model GPT melalui Responses, model Gemini melalui `generateContent`, dan model lain melalui Chat
+Completions, [endpoint](/console/api/inference#endpoints) yang sama yang akan Anda panggil sendiri.
+
+```ts
+opencode("glm-5.3")
+opencode("deepseek-v4.1-flash")
+opencode("claude-sonnet-5-5")
+```
+
+Model embedding, gambar, dan keputusan memiliki metodenya sendiri.
+
+```ts
+opencode.embeddingModel("qwen3-embedding-8b")
+opencode.imageModel("gemini-nano-banana-2.1")
+opencode.decisionModel("jev-1.14")
+```
+
+## Go
+
+`opencode.go(model)` memanggil model [Go](/console/go) dan menagihkannya ke langganan Go Anda. Go memerlukan ID sesi
+untuk setiap percakapan: teruskan sebagai `sessionId`.
+
+```ts
+await generateText({
+  model: opencode.go("glm-5.3"),
+  prompt: "Say hi",
+  providerOptions: { opencode: { sessionId: conversationID } },
+})
+```
+
+Untuk memakai satu ID sesi untuk setiap permintaan, teruskan ke `createOpenCode({ sessionId })`.
+
+## Penyedia terhubung
+
+`opencode.connection(id)` memanggil model dari penyedia yang Anda [hubungkan](/console/providers), dengan kunci
+penyedia tersebut. ID koneksi (`conn_...`) ada di halaman penyedia di Console.
+
+```ts
+const openrouter = opencode.connection("conn_...")
+
+await generateText({ model: openrouter("moonshotai/kimi-k3"), prompt: "Say hi" })
+```
+
+## Penggunaan
+
+Setiap respons membawa biaya permintaan di `providerMetadata.opencode.usage`, dengan bidang yang sama seperti
+[biaya Inference API](/console/api/inference#cost) dalam camelCase. Stream melaporkannya saat selesai.
+
+```ts
+const { providerMetadata } = await generateText({ model: opencode("kimi-k3"), prompt: "Say hi" })
+
+providerMetadata?.opencode?.usage
+// { cost: 0.00041, listCost: 0.00041, billingSource: "balance", tokens: { input: 12, output: 24, ... } }
+```
+
+`providerMetadata.opencode.requestId` adalah ID tempat OpenCode mencatat permintaan. Sertakan saat menghubungi dukungan.

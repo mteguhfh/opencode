@@ -1,0 +1,634 @@
+---
+title: "Perintah CLI"
+description: "Referensi untuk baris perintah opencode."
+---
+
+Setiap perintah menerima `--help` untuk daftar flag lengkapnya, misalnya `opencode run --help`. Beberapa perintah yang memakai server menerima `--standalone` untuk menjalankan server privat atau `--server <url>` untuk menargetkan server tertentu; periksa bantuan perintah untuk flag yang didukung.
+
+## run
+
+Mengirim pesan dan mencetak balasan tanpa membuka antarmuka interaktif.
+
+```bash
+$ opencode run "Explain this repository"
+```
+
+### CI
+
+Di CI, kirim kunci API penyedia sebagai secret dan pakai mode standalone agar server privat menerimanya. Misalnya, job GitHub Actions ini meninjau repositori yang di-checkout:
+
+```yaml
+name: OpenCode review
+on: [pull_request]
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --global @opencode/cli
+      - run: opencode run --standalone --model anthropic/claude-sonnet-5-5 "Review this repository for correctness and summarize any issues."
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+Pilih model.
+
+```bash
+$ opencode run --model anthropic/claude-sonnet-5-5 "Refactor parseToken"
+```
+
+Lanjutkan sesi terakhir.
+
+```bash
+$ opencode run --continue "Now handle the expired case"
+```
+
+Keluarkan JSON dengan pemisah baris baru untuk skrip.
+
+```bash
+$ opencode run --format json "List the TODO comments"
+```
+
+Lampirkan berkas ke pesan.
+
+```bash
+$ opencode run --file src/server.ts --file src/client.ts "Review these for bugs"
+```
+
+Jalankan dengan agen tertentu.
+
+```bash
+$ opencode run --agent build "Fix the failing test"
+```
+
+Lanjutkan sesi tertentu.
+
+```bash
+$ opencode run --session ses_4f2a1c "Check edge cases"
+```
+
+Setujui otomatis izin yang tidak ditolak secara eksplisit.
+
+```bash
+$ opencode run --auto "Fix the failing test"
+```
+
+Buat sesi dalam keadaan diarsipkan agar proses skrip atau CI tidak muncul di daftar sesi dan inbox. Sesi tetap ada: `opencode session list` menyertakannya, dan Anda dapat membukanya berdasarkan ID.
+
+```bash
+$ opencode run --archived "Review this diff"
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode run --help
+```
+
+## mini
+
+Memulai antarmuka interaktif minimal alih-alih TUI layar penuh.
+
+```bash
+$ opencode mini
+```
+
+Lanjutkan sesi terakhir.
+
+```bash
+$ opencode mini --continue
+```
+
+Mulai dengan model dan prompt awal.
+
+```bash
+$ opencode mini --model anthropic/claude-sonnet-5-5 --prompt "Summarize this repository"
+```
+
+Lanjutkan sesi tertentu.
+
+```bash
+$ opencode mini --session ses_4f2a1c
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode mini --help
+```
+
+## session
+
+Mengelola sesi.
+
+```bash
+$ opencode session list
+```
+
+Batasi daftar dan cetak JSON.
+
+```bash
+$ opencode session list --max-count 20 --format json
+```
+
+Hapus sesi dan sesi anaknya.
+
+```bash
+$ opencode session delete ses_9c1b08
+```
+
+Ekspor data sesi sebagai JSON.
+
+```bash
+$ opencode session export ses_4f2a1c
+```
+
+Sunting data transkrip dan berkas yang sensitif saat mengekspor.
+
+```bash
+$ opencode session export ses_4f2a1c --sanitize
+```
+
+Impor data sesi dari berkas JSON atau URL.
+
+```bash
+$ opencode session import session.json
+```
+
+Impor ke direktori tertentu.
+
+```bash
+$ opencode session import session.json --directory ~/code/project
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode session --help
+```
+
+## auth
+
+Mengelola penyedia AI dan kredensial.
+
+```bash
+$ opencode auth list
+```
+
+Tampilkan daftar sebagai JSON.
+
+```bash
+$ opencode auth list --format json
+```
+
+Masuk ke penyedia.
+
+```bash
+$ opencode auth login anthropic
+```
+
+Masuk dengan metode autentikasi tertentu.
+
+```bash
+$ opencode auth login anthropic --method key
+```
+
+Keluar dari akun tersimpan.
+
+```bash
+$ opencode auth logout anthropic work
+```
+
+Ganti akun aktif untuk integrasi.
+
+```bash
+$ opencode auth switch anthropic work
+```
+
+Ekspor kredensial tersimpan dan impor di mesin lain. Berkas ini berisi rahasia.
+
+```bash
+$ opencode auth export anthropic > credentials.json
+$ opencode auth import credentials.json
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode auth --help
+```
+
+## models
+
+Menampilkan daftar semua model yang tersedia.
+
+```bash
+$ opencode models
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode models --help
+```
+
+## mcp
+
+Mengelola server MCP (Model Context Protocol).
+
+```bash
+$ opencode mcp list
+```
+
+Tambahkan server jarak jauh.
+
+```bash
+$ opencode mcp add context7 --url https://mcp.context7.com/mcp
+```
+
+Tambahkan server lokal ke konfigurasi global.
+
+```bash
+$ opencode mcp add everything --global -- npx -y @modelcontextprotocol/server-everything
+```
+
+Tambahkan server lokal dengan variabel lingkungan.
+
+```bash
+$ opencode mcp add everything --env LOG_LEVEL=debug -- npx -y @modelcontextprotocol/server-everything
+```
+
+Tambahkan server jarak jauh dengan header.
+
+```bash
+$ opencode mcp add context7 --url https://mcp.context7.com/mcp --header CONTEXT7_API_KEY=secret
+```
+
+Autentikasi dengan server jarak jauh yang mendukung OAuth.
+
+```bash
+$ opencode mcp auth sentry
+```
+
+Hapus kredensial OAuth tersimpan untuk server.
+
+```bash
+$ opencode mcp logout sentry
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode mcp --help
+```
+
+## plugin
+
+Mengelola plugin.
+
+```bash
+$ opencode plugin list
+```
+
+Sertakan plugin server bawaan.
+
+```bash
+$ opencode plugin list --builtin
+```
+
+Instal plugin dan tambahkan ke konfigurasi global.
+
+```bash
+$ opencode plugin add @example/opencode-tui
+```
+
+Periksa pembaruan untuk plugin paket.
+
+```bash
+$ opencode plugin check
+```
+
+Perbarui plugin paket.
+
+```bash
+$ opencode plugin update
+```
+
+Hapus plugin dari konfigurasi global.
+
+```bash
+$ opencode plugin remove @example/opencode-tui
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode plugin --help
+```
+
+## stats
+
+Menampilkan statistik penggunaan yang dapat dibagikan.
+
+```bash
+$ opencode stats
+```
+
+Tampilkan 7 hari terakhir.
+
+```bash
+$ opencode stats --days 7
+```
+
+Tampilkan penggunaan model.
+
+```bash
+$ opencode stats --models
+```
+
+Tampilkan detail biaya dan token.
+
+```bash
+$ opencode stats --cost
+```
+
+Cetak JSON alih-alih laporan.
+
+```bash
+$ opencode stats --json
+```
+
+Tampilkan hanya proyek saat ini.
+
+```bash
+$ opencode stats --project .
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode stats --help
+```
+
+## serve
+
+Memulai server API dan web. Lihat [Web](/cli/web).
+
+```bash
+$ opencode serve
+```
+
+Ikat ke semua antarmuka pada port tetap.
+
+```bash
+$ opencode serve --hostname 0.0.0.0 --port 4096
+```
+
+Izinkan klien browser dari origin lain.
+
+```bash
+$ opencode serve --cors https://app.example.com
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode serve --help
+```
+
+## pair
+
+Mencetak tautan sekali pakai, ditambah kode QR untuk tautan pertama, yang memasukkan browser atau
+aplikasi ke server. Tautan kedaluwarsa setelah 5 menit dan hanya bisa dipakai sekali.
+
+```bash
+$ opencode pair
+```
+
+Pakai URL eksternal di tautan.
+
+```bash
+$ opencode pair --url https://dev.example.com
+```
+
+Pasangkan dari mana saja melalui alamat jarak jauh OpenTunnel. Ini membuka
+server ke internet, jadi saat pertama kali mengaktifkan akses jarak jauh, server menjelaskan
+hal ini dan meminta Anda menerimanya. Lihat [Akses jarak jauh](/cli/web#remote-access).
+
+```bash
+$ opencode pair --remote
+```
+
+Terima tanpa konfirmasi, misalnya di skrip tanpa terminal.
+
+```bash
+$ opencode pair --remote --yes
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode pair --help
+```
+
+## service
+
+Mengelola server latar belakang. Lihat [Web](/cli/web).
+
+```bash
+$ opencode service start
+```
+
+Mulai ulang server.
+
+```bash
+$ opencode service restart
+```
+
+Tampilkan statusnya.
+
+```bash
+$ opencode service status
+```
+
+Hentikan server.
+
+```bash
+$ opencode service stop
+```
+
+Baca sebuah pengaturan.
+
+```bash
+$ opencode service get hostname
+```
+
+Setel sebuah pengaturan.
+
+```bash
+$ opencode service set hostname 0.0.0.0
+```
+
+Izinkan origin CORS tambahan.
+
+```bash
+$ opencode service set cors https://app.example.com
+```
+
+Kirim variabel lingkungan ke proses server.
+
+```bash
+$ opencode service set env OPENCODE_LOG_LEVEL DEBUG
+```
+
+Setel ulang pengaturan ke nilai bawaannya.
+
+```bash
+$ opencode service unset hostname
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode service --help
+```
+
+## reload
+
+Memuat ulang konfigurasi tanpa memulai ulang server. Sesi yang berjalan melanjutkan dengan layanan baru pada batas langkah berikutnya.
+
+```bash
+$ opencode reload
+```
+
+## api
+
+Membuat permintaan ke server yang sedang berjalan.
+
+```bash
+$ opencode api GET /api/session
+```
+
+Panggil ID operasi dengan parameter query.
+
+```bash
+$ opencode api session.list --param limit=10
+```
+
+Kirim body JSON.
+
+```bash
+$ opencode api session.create --data '{"title": "New session"}'
+```
+
+Tambahkan header permintaan.
+
+```bash
+$ opencode api GET /api/session -H "accept: application/json"
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode api --help
+```
+
+## acp
+
+Memulai server Agent Client Protocol melalui stdin dan stdout untuk integrasi editor. Server berjalan sampai klien menutup koneksi.
+
+```bash
+$ opencode acp
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode acp --help
+```
+
+## debug
+
+Menyediakan alat debugging dan pemecahan masalah.
+
+```bash
+$ opencode debug agents
+```
+
+Tampilkan daftar sumber konfigurasi.
+
+```bash
+$ opencode debug config
+```
+
+Tulis snapshot heap dari server latar belakang yang berjalan dan cetak jalurnya.
+
+```bash
+$ opencode debug heap-dump
+```
+
+Tulis snapshot ke direktori pilihan Anda.
+
+```bash
+$ opencode debug heap-dump --directory ./snapshots
+```
+
+Tampilkan jalur global.
+
+```bash
+$ opencode debug paths
+```
+
+Cetak satu jalur.
+
+```bash
+$ opencode debug paths db
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode debug --help
+```
+
+## upgrade
+
+Memperbarui OpenCode ke versi terbaru atau versi tertentu. Alias: `update`.
+
+```bash
+$ opencode upgrade
+```
+
+Perbarui ke versi tertentu dengan pengelola paket tertentu.
+
+```bash
+$ opencode upgrade 2.0.21 --method bun
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode upgrade --help
+```
+
+## uninstall
+
+Menghentikan layanan latar belakang, menghapus cache global, dan mencopot pemasangan OpenCode. Data sesi, konfigurasi, dan
+status tidak dihapus.
+
+```bash
+$ opencode uninstall
+```
+
+Pratinjau apa yang akan dihapus.
+
+```bash
+$ opencode uninstall --dry-run
+```
+
+Lihat semua subperintah dan flag.
+
+```bash
+$ opencode uninstall --help
+```

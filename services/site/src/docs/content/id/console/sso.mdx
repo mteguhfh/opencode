@@ -1,0 +1,93 @@
+---
+title: "SSO"
+description: "Masuk ke ruang kerja OpenCode Console melalui penyedia identitas Anda dengan OIDC atau SAML."
+---
+
+Single sign-on (SSO) mengarahkan anggota ruang kerja melalui penyedia identitas perusahaan Anda saat mereka masuk. Pemilik
+menyiapkannya di **Settings › Identity**, dan fitur ini disertakan untuk setiap ruang kerja.
+
+| Protokol       | Penyedia                                                                              |
+| -------------- | -------------------------------------------------------------------------------------- |
+| OpenID Connect | Google Workspace, Microsoft Entra ID, Okta, Auth0, Ping Identity, atau penyedia OIDC apa pun |
+| SAML 2.0       | Google Workspace, Microsoft Entra ID, Okta, atau penyedia SAML apa pun                       |
+
+Setiap ruang kerja memiliki satu koneksi SSO.
+
+## Siapkan OIDC
+
+1. Buka **Settings › Identity**, klik **Set up single sign-on**, dan pilih **OpenID Connect** dan penyedia Anda.
+2. Buat aplikasi di penyedia Anda dengan mengikuti langkah yang ditampilkan, dengan scope `openid`, `email`, dan `profile`.
+3. Masukkan **Issuer URL**, atau tenant atau domain Anda, ditambah **Client ID**, **Client Secret**, dan
+   **Display Name**, lalu klik **Save**.
+4. Salin **Callback URL** dari koneksi ke URI pengalihan yang diizinkan di penyedia Anda.
+
+```text
+https://opencode.ai/console/auth/sso/ssoconn_.../callback
+```
+
+Console memeriksa bahwa issuer dapat dijangkau saat Anda menyimpan. SSO aktif begitu koneksi disimpan.
+
+## Siapkan SAML
+
+1. Buka **Settings › Identity**, klik **Set up single sign-on**, dan pilih **SAML 2.0** dan penyedia Anda.
+2. Salin **ACS URL** dan **SP Entity ID** ke penyedia Anda. Penyedia kustom dapat memakai **SP Metadata URL** atau
+   mengunduh XML-nya sebagai gantinya.
+3. Tambahkan metadata penyedia Anda melalui URL, unggah XML, atau tempel. Anda juga dapat memasukkan **IdP Entity ID**, **IdP SSO
+   URL**, dan **IdP Certificate** secara manual.
+4. Tinjau detailnya dan klik **Activate SSO**.
+
+```text
+ACS URL:       https://opencode.ai/console/auth/sso/ssoconn_.../callback
+SP Entity ID:  https://opencode.ai/console/auth/sso/ssoconn_.../metadata
+```
+
+Penyedia Anda harus menandatangani respons atau assertion, dan mengirim email pengguna sebagai atribut `email` atau sebagai
+NameID.
+
+## Verifikasi domain email
+
+Orang yang masuk ke [Console](https://opencode.ai/console) dengan email di domain terverifikasi dikirim ke
+penyedia identitas Anda. Setelah SSO aktif, buka **Settings › Identity** dan klik **Add domain** di bawah **Email domains**.
+Masukkan domain Anda, klik **Save**, dan terbitkan catatan TXT yang ditampilkan.
+
+```text
+Name:   _opencode-console-challenge.example.com
+Type:   TXT
+Value:  oc-verify=...
+```
+
+Klik **Verify domain** setelah catatan diterbitkan. Perubahan DNS dapat memerlukan waktu untuk menyebar. Setiap domain dapat
+menjadi milik hanya satu ruang kerja.
+
+## Penegakan SSO
+
+Setelah ruang kerja memiliki SSO, admin dan anggota harus masuk melaluinya untuk membuka ruang kerja, dan Console mengalihkan
+mereka secara otomatis. Menghubungkan OpenCode dengan `/connect` mengikuti aturan yang sama.
+
+Pemilik juga dapat masuk tanpa SSO, jadi penyedia yang salah konfigurasi tidak dapat mengunci ruang kerja dari pengaturannya.
+
+## Keanggotaan otomatis
+
+Orang di domain terverifikasi dapat bergabung ke ruang kerja sebagai **Member** saat mereka masuk melalui SSO.
+
+- Bergabung otomatis memakai undangan **Member** yang tertunda untuk alamat email tersebut.
+- Orang yang diundang sebagai **Admin** atau **Owner** harus menerima undangan untuk bergabung.
+- [Directory sync](/console/scim#sso-and-directory-sync) menjeda bergabung otomatis selama ruang kerja memiliki token
+  SCIM aktif atau pengguna SCIM apa pun, termasuk pengguna yang dinonaktifkan.
+- Go dan Go Plus mengizinkan bergabung otomatis tanpa biaya tambahan. [Go Teams](/console/go) menagih per anggota aktif.
+
+Undangan ke ruang kerja SSO mengarahkan penerima undangan ke penyedia identitas Anda saat mereka membuka tautan.
+
+## Akun yang sudah ada
+
+Jika seseorang sudah memiliki akun Console dengan email yang sama, mereka masuk lagi selama alur SSO dan mengonfirmasi
+dengan **Link account**. Undangan tidak melewati konfirmasi ini. Akun yang disediakan SCIM di domain ruang kerja terverifikasi
+tetap dapat ditautkan secara otomatis.
+
+## Edit atau hapus
+
+Di **Settings › Identity**, edit detail koneksi di bawah **Single sign-on**. Untuk beralih antara OIDC dan SAML,
+hapus koneksi dan buat yang baru.
+
+Hapus koneksi dari **⋯ › Delete…**. Anggota kembali ke metode masuk lainnya, dan directory sync berhenti
+dengan tokennya dicabut. Domain email dipertahankan.

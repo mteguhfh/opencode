@@ -1,0 +1,1156 @@
+---
+title: "Penyedia"
+description: "Hubungkan OpenCode ke penyedia model seperti OpenCode Go, ChatGPT, paket Google AI Ultra, Amazon Bedrock, Google Vertex, GitHub Copilot, dan Ollama, atau tambahkan penyedia kustom."
+---
+
+OpenCode menyertakan katalog penyedia dan model dari [models.dev](https://models.dev). Untuk sebagian besar penyedia, hubungkan
+akun terlebih dahulu, lalu pilih model.
+
+## Penyiapan
+
+Jalankan `/connect`, pilih penyedia, dan masukkan kredensialnya. Lalu jalankan `/models` untuk memilih salah satu modelnya.
+
+```text
+/connect
+/models
+```
+
+## Go
+
+[OpenCode Go](/console/go) adalah langganan opsional untuk model pengodean yang diuji tim OpenCode. Berlangganan di
+[console](https://opencode.ai/console), lalu hubungkan akun **OpenCode** Anda.
+
+```text
+/connect
+# Select OpenCode, then sign in with your OpenCode account.
+/models
+```
+
+Lihat [panduan Go](/console/go) untuk batas penggunaan, endpoint, dan detail privasi.
+
+## ChatGPT
+
+Gunakan paket ChatGPT Plus atau Pro alih-alih kunci API OpenAI. Hubungkan **OpenAI**, lalu pilih **Sign in with ChatGPT**
+atau salah satu metode masuk **Codex** lama. Penggunaan dihitung terhadap paket Anda, jadi model-model ini tidak menampilkan biaya.
+
+```text
+/connect
+/models
+```
+
+### Batas konteks
+
+Dengan masuk melalui ChatGPT atau Codex lama, OpenCode mengikuti batas input default Codex: 272,000 token untuk Astra dan model
+sebelum GPT-6.1, serta 500,000 untuk GPT-6.1 dan model yang lebih baru lainnya.
+
+Kunci API OpenAI langsung juga memakai jendela input 500,000 token milik Codex untuk model Sol dan Terra GPT-6.1 dan yang lebih baru.
+Tarif API konteks panjang OpenAI tetap berlaku di atas 272,000 token input.
+
+Untuk model API GPT lainnya dan penyedia seperti Zen dan OpenRouter, OpenCode membatasi input pada panjang konteks pertama
+tempat harga katalog penyedia meningkat. Model tanpa kenaikan harga yang tercatat, seperti GPT-4.1,
+mempertahankan batas katalognya. Perangkuman otomatis dimulai sebelum batas input untuk menyisakan ruang bagi langkah berikutnya.
+
+Untuk menonaktifkan pembatasan ini di semua penyedia, nonaktifkan plugin pembatas di konfigurasi Anda. Prefiks `-` mematikan plugin bawaan; semua plugin lain tetap
+aktif.
+
+```jsonc title="opencode.jsonc"
+{
+  "plugins": ["-opencode.provider.openai-context-caps"],
+}
+```
+
+## Claude Agent
+
+Gunakan paket Claude Anda atau login Claude Code lainnya. Claude Agent menjalankan Claude Code di mesin Anda, jadi instal Claude Code
+2.1.248 atau lebih baru dan masuk terlebih dahulu.
+
+```bash
+claude auth login
+```
+
+Lalu hubungkan **Claude Agent** dan pilih model. Daftar model berasal dari Claude Code. Tingkat penalaran adalah varian, seperti
+`claude-agent/opus#high`.
+
+```text
+/connect
+# Select Claude Agent.
+/models
+```
+
+Lihat [Claude Agent](/claude-agent) untuk detailnya.
+
+## Google
+
+OpenCode mendukung model Gemini dari Google dengan paket Google AI Ultra atau kunci API Gemini. Jalankan `/connect`, pilih
+Google AI Ultra plan dan pilih Sign in with Google (AI Ultra), atau pilih Gemini API key dan tempel kunci dari
+[Google AI Studio](https://aistudio.google.com/apikey).
+
+Masuk dengan paket Google AI Ultra Anda bersifat pilot. Paket ini menyertakan jatah bulanan yang dibagikan di semua model Gemini,
+terpisah dari batas Anda di aplikasi Google lain. Permintaan ini mengikuti
+[Unpaid Services Terms](https://ai.google.dev/gemini-api/terms#unpaid-services) milik Google: Google mencatat prompt, kode, panggilan alat,
+dan respons untuk meningkatkan modelnya, termasuk melalui tinjauan manusia. Gunakan kunci API Gemini bila Anda memerlukan ketentuan data berbayar Google. [Pelajari selengkapnya](https://ai.dev/connect) tentang penggunaan paket Anda di aplikasi lain.
+
+## Kustom
+
+Tambahkan penyedia saat API-nya belum ada di katalog. Contoh kompatibel OpenAI ini mendefinisikan kredensial,
+paket runtime, endpoint, dan model pertama sekaligus.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "acme": {
+      "name": "Acme",
+      "env": ["ACME_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "https://llm.acme.example/v1",
+      },
+      "models": {
+        "qwen3-coder": {
+          "name": "Qwen 3 Coder",
+        },
+      },
+    },
+  },
+}
+```
+
+Objek `providers` dikunci berdasarkan ID penyedia yang digunakan dalam referensi model, seperti `acme/qwen3-coder`.
+
+| Bidang | Tujuan |
+| --- | --- |
+| `name` | Nama tampilan. |
+| `env` | Nama variabel lingkungan berurutan yang dapat menyediakan kredensial. |
+| `package` | Paket penyedia runtime. Penyedia kustom tanpa paket (dan tanpa `canonical`) memakai `@opencode/ai/providers/openai-compatible`. |
+| `canonical` | ID penyedia bawaan yang default katalognya diwarisi penyedia ini. |
+| `compatibility` | Keanehan API yang dibagikan setiap model penyedia ini. Lihat [Kompatibilitas](/models#compatibility). |
+| `settings` | Kontrol OpenCode bertipe dan opsi JSON yang diteruskan ke paket runtime. |
+| `headers` | Header HTTP bernilai string yang ditambahkan ke permintaan. |
+| `body` | Bidang JSON yang digabungkan ke body permintaan. |
+| `models` | Model untuk ditambahkan atau ditimpa, dikunci berdasarkan ID model OpenCode. |
+| `discovery` | Baca model dari daftar model gateway. Lihat [Penemuan model gateway](#gateway-model-discovery). |
+
+## Endpoint
+
+Timpa `settings.baseURL` untuk mengirim penyedia katalog melalui proxy atau endpoint yang kompatibel. Paket, model,
+dan koneksi yang ada tetap berlaku.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "anthropic": {
+      "settings": {
+        "baseURL": "https://llm-proxy.example.com/anthropic",
+      },
+    },
+  },
+}
+```
+
+`settings` bergantung pada paket. Sebuah bidang hanya berefek saat paket yang dipilih mendukungnya.
+
+## Permintaan
+
+Gunakan `headers` untuk header HTTP tambahan dan `body` untuk bidang JSON yang harus digabungkan ke setiap body permintaan.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "openai": {
+      "headers": {
+        "X-Gateway-Tenant": "engineering",
+      },
+      "body": {
+        "metadata": {
+          "application": "opencode",
+        },
+      },
+    },
+  },
+}
+```
+
+Kedua bidang juga dapat diatur pada model atau varian saat hanya sebagian trafik penyedia yang memerlukan penimpaan.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "openai": {
+      "models": {
+        "gpt-6.1-sol": {
+          "headers": { "X-Model-Tier": "coding" },
+          "variants": [
+            {
+              "id": "batch",
+              "body": { "service_tier": "flex" },
+            },
+          ],
+        },
+      },
+    },
+  },
+}
+```
+
+## Batas waktu
+
+Permintaan HTTP menunggu hingga lima menit untuk header respons (sepuluh menit untuk model Gemini dan DeepSeek) dan hingga
+lima belas menit antar-potongan respons yang dialirkan.
+Atur `settings.headerTimeout` atau `settings.chunkTimeout` penyedia ke sejumlah milidetik untuk mengubah batas,
+atau ke `false` untuk menonaktifkannya. `settings.timeout` juga membatasi seluruh permintaan dari pengiriman hingga respons
+selesai; tidak ada default-nya. Pengaturan konfigurasi ini berlaku untuk seluruh penyedia, bukan per model atau varian. Pada
+transport WebSocket, `chunkTimeout` alih-alih membatasi jarak antar-frame dan default-nya tiga puluh menit.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "anthropic": {
+      "settings": {
+        "headerTimeout": 600000,
+        "chunkTimeout": false,
+      },
+    },
+  },
+}
+```
+
+Permintaan yang melebihi salah satu batas gagal dengan error transport. OpenCode mencoba ulang permintaan yang waktu habis hingga tiga kali
+sebelum menyerah.
+
+## Encoding permintaan
+
+`settings.encoding` mengompresi body permintaan HTTP dengan `"zstd"` atau `"gzip"`, atau mengirim JSON biasa dengan `"none"`. Atur pada
+penyedia, model, atau varian; nilai yang paling spesifik menang. Hanya aktifkan encoding yang dapat didekode endpoint: sebagian besar
+penyedia dan gateway menolak body terkompresi. OpenAI default-nya `"zstd"` saat masuk dengan ChatGPT dan tidak ada
+`baseURL` kustom yang dikonfigurasi; kunci API mengirim JSON biasa. Pesan WebSocket tidak terpengaruh.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "openai": {
+      "settings": { "encoding": "none" },
+    },
+  },
+}
+```
+
+## Paket
+
+Bidang `package` memilih runtime yang berkomunikasi dengan penyedia. Gunakan runtime yang kompatibel untuk API yang
+mengimplementasikan format permintaan OpenAI.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "acme": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "https://llm.acme.example/v1",
+      },
+      "models": {
+        "qwen3-coder": {},
+      },
+    },
+  },
+}
+```
+
+Opsi paket native meliputi:
+
+- `@opencode/ai/providers/openai`
+- `@opencode/ai/providers/openai/chat`
+- `@opencode/ai/providers/openai/responses`
+- `@opencode/ai/providers/openai-compatible`
+- `@opencode/ai/providers/openai-compatible/responses`
+- `@opencode/ai/providers/anthropic`
+- `@opencode/ai/providers/anthropic-compatible`
+- `@opencode/ai/providers/google`
+- `@opencode/ai/providers/google-vertex`
+- `@opencode/ai/providers/google-vertex/gemini`
+- `@opencode/ai/providers/google-vertex/chat`
+- `@opencode/ai/providers/google-vertex/responses`
+- `@opencode/ai/providers/google-vertex/messages`
+- `@opencode/ai/providers/azure`
+- `@opencode/ai/providers/azure/chat`
+- `@opencode/ai/providers/azure/responses`
+- `@opencode/ai/providers/amazon-bedrock`
+- `@opencode/ai/providers/amazon-bedrock/mantle`
+- `@opencode/ai/providers/amazon-bedrock/mantle/chat`
+- `@opencode/ai/providers/amazon-bedrock/mantle/messages`
+- `@opencode/ai/providers/amazon-bedrock/mantle/responses`
+- `@opencode/ai/providers/openrouter`
+- `@opencode/ai/providers/xai`
+
+Anda juga dapat memakai paket npm seperti `@acme/opencode-provider` atau URL `file://` absolut untuk paket lokal.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "acme": {
+      "package": "@acme/opencode-provider",
+      "models": { "acme-coder": {} },
+    },
+  },
+}
+```
+
+## Model
+
+Tambahkan atau timpa model di peta `models` penyedia. Kunci peta adalah ID model yang digunakan OpenCode; `modelID` mengubah
+ID yang dikirim ke penyedia.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "openai/coding",
+  "providers": {
+    "openai": {
+      "models": {
+        "coding": {
+          "modelID": "gpt-6.1-sol",
+          "name": "GPT-6.1 Sol Coding",
+        },
+      },
+    },
+  },
+}
+```
+
+| Bidang | Tujuan |
+| --- | --- |
+| `modelID` | ID model atau deployment yang dikirim ke penyedia. |
+| `name` | Nama tampilan. |
+| `family` | Keluarga model yang digunakan untuk mengelompokkan model terkait. |
+| `type` | Apa yang dihasilkan model: `chat`, `decision`, `image`, `video`, `realtime`, `embedding` atau `transcription`. Default ke `chat`; hanya model chat yang ditawarkan untuk sesi. Model realtime yang menjawab dengan suara ditawarkan untuk suara, dan tidak ditawarkan saat diatur ke `disabled: true`. |
+| `releaseDate` | Tanggal rilis sebagai `YYYY-MM-DD` atau `YYYY-MM`. |
+| `package` | Penimpaan runtime untuk model ini. Model transkripsi menyebutkan protokol transkripsinya, seperti `@opencode/ai/protocols/openai-transcription`; model realtime tidak memakai apa pun, karena sesi suara dimulai melalui API-nya. |
+| `realtime` | Protokol suara (`openai-realtime`, `openai-live`, `xai-realtime`, atau `gemini-live`), `transports` yang didukung secara opsional (`webrtc`, `websocket`), dan mode `auth` WebSocket opsional (`ephemeral`, `none`, atau `direct`) untuk model realtime gateway kustom atau lokal. |
+| `settings` | Kontrol OpenCode tingkat model dan pengaturan JSON khusus paket. |
+| `headers` | Header permintaan tambahan bernilai string. |
+| `body` | Bidang body permintaan JSON tambahan. |
+| `capabilities` | Dukungan alat, jenis media input dan output yang diterima, dukungan temperature, dan kontrol penalaran. |
+| `compatibility` | Keanehan API untuk model ini, menimpa milik penyedia. Lihat [Kompatibilitas](/models#compatibility). |
+| `variants` | Varian bernama dengan `settings`, `headers`, dan `body` masing-masing. |
+| `cost` | Harga input, output, dan cache opsional per juta token. |
+| `limit` | Batas token konteks, input, dan output. |
+| `disabled` | Menghapus model dari pemilihan saat `true`. |
+
+Lihat [Model](/models) untuk pemilihan, default, kapabilitas, batas, biaya, dan varian.
+
+## Azure
+
+Endpoint katalog standar Azure memerlukan nama sumber daya selain kredensialnya. Atur `settings.resourceName`
+sekali, lalu hubungkan kunci API atau gunakan sesi Microsoft Entra ID dari Azure CLI seperti dijelaskan di
+[Akun penyedia](/cli/providers).
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "azure": {
+      "settings": {
+        "resourceName": "my-models",
+      },
+    },
+  },
+}
+```
+
+Temukan **Resource name** di [portal Azure](https://portal.azure.com/) atau
+[Microsoft Foundry](https://ai.azure.com/). Nama itu juga bagian pertama dari endpoint seperti
+`https://my-models.openai.azure.com/` dan `https://my-models.services.ai.azure.com/`.
+
+```bash
+az cognitiveservices account list \
+  --query "[].{name:name,resourceGroup:resourceGroup}" \
+  --output table
+```
+
+Untuk memakai Entra ID, instal [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/install-azure-cli), masuk, lalu
+pilih **Microsoft Entra ID (Azure CLI)** saat menghubungkan Azure.
+
+```bash
+az login
+```
+
+Masukkan nama sumber daya saat menghubungkan bila belum disediakan oleh konfigurasi atau lingkungan. Nama sumber daya
+yang disimpan bersama koneksi lebih diutamakan daripada konfigurasi; hubungkan lagi untuk mengubahnya.
+
+Koneksi Azure CLI memakai akun yang dipilih di Azure CLI. Untuk sumber daya di tenant atau langganan lain,
+pilih keduanya secara eksplisit.
+
+```bash
+az login --tenant TENANT_ID
+az account set --subscription NAME_OR_ID
+```
+
+Alih-alih konfigurasi, `AZURE_RESOURCE_NAME` menyediakan nama sumber daya ke server OpenCode. Variabel lama
+`AZURE_COGNITIVE_SERVICES_RESOURCE_NAME` juga berfungsi.
+
+### Deployment
+
+Azure melayani model hanya melalui deployment, jadi OpenCode mencantumkan deployment sumber daya Anda dan menampilkannya
+alih-alih seluruh katalog Azure. Daftar dimuat di latar belakang setelah startup, setelah menghubungkan, dan setelah
+beralih akun. Untuk mengambil deployment yang ditambahkan belakangan, mulai ulang OpenCode atau hubungkan lagi.
+
+- Sampai daftar dimuat untuk suatu koneksi, atau bila gagal, seluruh katalog tetap tersedia.
+- Pemuatan ulang yang gagal untuk koneksi yang sama mempertahankan inventaris lengkap terakhirnya.
+- Beralih akun tidak pernah menampilkan inventaris akun sebelumnya; akun baru dimulai dari seluruh katalog.
+- Deployment mewarisi batas, biaya, dan kapabilitas dari model katalognya.
+
+Nama deployment adalah ID modelnya, dalam huruf kecil karena Azure mengabaikan huruf besar-kecil pada nama, misalnya
+`azure/gpt-production`. Deployment yang dinamai menurut modelnya, seperti `gpt-6-luna`, mempertahankan ID katalog. ID ini tetap
+stabil saat deployment lain ditambahkan atau dihapus.
+
+OpenCode mencocokkan deployment dengan katalog berdasarkan model yang di-deploy, atau berdasarkan namanya saat Azure mengeja model
+secara berbeda, seperti `gpt-4` untuk GPT-4 Turbo. Deployment yang dinamai menurut model lain, seperti `gpt-6.1-sol` yang men-deploy
+`gpt-6-luna`, menampilkan nama, batas, dan biaya model tersebut.
+
+Dengan Azure CLI, OpenCode mencantumkan deployment melalui API manajemen Azure, yang memerlukan akses baca ke
+sumber daya. Jika gagal, dan selalu dengan kunci API, OpenCode memakai inventaris deployment lama sumber daya tersebut. Penemuan membaca
+setiap halaman sebelum menerbitkan daftar. `settings.baseURL` kustom mempertahankan katalog.
+
+Konfigurasikan deployment secara eksplisit saat modelnya tidak ada di katalog, seperti model yang disetel halus, atau untuk memetakan ID model
+ke deployment sendiri. OpenCode mencatat peringatan yang menyebut deployment tersebut. Model yang dikonfigurasi secara eksplisit selalu
+dipertahankan.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "azure": {
+      "models": {
+        "gpt-6-luna": {
+          "modelID": "gpt-production",
+        },
+      },
+    },
+  },
+}
+```
+
+### Azure untuk organisasi
+
+Untuk menyiapkan Azure bagi semua orang, kirim nama sumber daya dalam konfigurasi terkelola (lihat [Deploy](/enterprise#deploy)). Setiap
+orang lalu menghubungkan Azure di `/connect` dengan **Microsoft Entra ID (Azure CLI)** atau kunci API.
+
+```jsonc title="/etc/opencode/opencode.json"
+{
+  "providers": {
+    "azure": { "settings": { "resourceName": "contoso-ai" } },
+  },
+}
+```
+
+Berikan orang-orang salah satu peran ini pada sumber daya Azure:
+
+- **Cognitive Services OpenAI User** untuk model Azure OpenAI.
+- **Cognitive Services User** untuk model Foundry lainnya.
+
+Dengan akses baca ke sumber daya juga, seperti **Reader**, koneksi Azure CLI mencantumkan deployment melalui API
+manajemen Azure (lihat [Deployment](#deployments)). Untuk hanya mengizinkan Azure, lihat
+[Izinkan hanya penyedia yang disetujui](/enterprise#allow-only-approved-providers).
+
+### Azure dengan identitas
+
+Opsional. Beri nama [identitas](/enterprise#company-sign-in) pada `azure`, dan permintaan mengirim tokennya alih-alih kunci atau
+koneksi Azure CLI, misalnya agar orang masuk dengan Entra ID tanpa menginstal Azure CLI.
+
+```jsonc title="/etc/opencode/opencode.json"
+{
+  "identities": {
+    "contoso": {
+      "type": "oidc",
+      "name": "Contoso",
+      "issuer": "https://login.microsoftonline.com/<tenant-id>/v2.0",
+      "client_id": "<application-id>",
+      "scope": "openid profile email offline_access https://cognitiveservices.azure.com/.default",
+      "callback_port": 51121,
+    },
+  },
+  "providers": {
+    "azure": { "identity": "contoso", "settings": { "resourceName": "contoso-ai" } },
+  },
+}
+```
+
+Di pusat admin Microsoft Entra:
+
+1. Daftarkan aplikasi hanya untuk tenant Anda. Di **Authentication**, tambahkan platform **Mobile and desktop
+   applications** dengan `http://127.0.0.1:51121/callback` sebagai URI pengalihan, dan gunakan port yang sama dengan
+   `callback_port`.
+2. Di **API permissions**, tambahkan izin terdelegasi `user_impersonation` milik **Azure Cognitive Services**, dan
+   berikan persetujuan admin.
+3. Gunakan ID tenant di `issuer`, bukan `common` atau `organizations`: OpenCode memeriksa bahwa token berasal dari issuer tersebut.
+
+Orang-orang tetap memerlukan [peran di atas](#azure-for-organizations). Login `az` juga berfungsi sebagai identitas `command`.
+`--query` mengubah outputnya menjadi `token` dan `expires_at` yang dibaca OpenCode; tanpanya, OpenCode tidak menemukan token.
+
+```jsonc
+{
+  "identities": {
+    "azure": {
+      "type": "command",
+      "name": "Azure CLI",
+      "command": [
+        "az",
+        "account",
+        "get-access-token",
+        "--scope",
+        "https://cognitiveservices.azure.com/.default",
+        "--query",
+        "{token:accessToken,expires_at:expires_on}",
+        "--output",
+        "json",
+      ],
+    },
+  },
+  "providers": {
+    "azure": { "identity": "azure", "settings": { "resourceName": "contoso-ai" } },
+  },
+}
+```
+
+- Dengan identitas, OpenCode tidak mencantumkan deployment Anda. Katalog Azure yang tampil, dan setiap model memakai deployment
+  dengan nama yang sama; petakan deployment lain di bawah `models` (lihat [Deployment](#deployments)).
+- Teruji: pengujian OpenCode memeriksa bahwa token identitas mencapai API Responses dan Chat Completions Azure OpenAI
+  serta Claude di Foundry, tanpa kunci API, bahkan saat koneksi Azure CLI tersimpan.
+- Belum teruji: pendaftaran aplikasi Entra dan perintah `az` di atas terhadap Azure itu sendiri, dan apakah Claude di
+  Foundry menerima token untuk `https://cognitiveservices.azure.com/.default`. Koneksi Azure CLI meminta
+  `https://ai.azure.com/.default` untuk Claude.
+
+## Bedrock
+
+Amazon Bedrock memakai rangkaian kredensial default AWS. Profil AWS bernama adalah penyiapan tahan lama yang paling sederhana; OpenCode juga
+mengenali lingkungan kunci akses, identitas web, dan kredensial kontainer.
+
+```bash
+aws configure sso --profile work
+aws sso login --profile work
+```
+
+Pilih profil dan wilayah di pengaturan penyedia. `profile` yang dikonfigurasi, `AWS_PROFILE`, `AWS_ACCESS_KEY_ID`, berkas token
+identitas web, atau URI kredensial kontainer mengaktifkan penyedia; wilayah saja tidak.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "amazon-bedrock": {
+      "settings": {
+        "profile": "work",
+        "region": "us-west-2",
+      },
+    },
+  },
+}
+```
+
+Tanpa wilayah eksplisit, OpenCode memakai `AWS_REGION`, lalu `AWS_DEFAULT_REGION`, lalu `us-east-1`. Untuk endpoint privat atau
+VPC, atur `baseURL` sambil mempertahankan profil dan wilayah yang sama.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "amazon-bedrock": {
+      "settings": {
+        "profile": "work",
+        "region": "us-west-2",
+        "baseURL": "https://bedrock-runtime.vpce.example.com",
+      },
+    },
+  },
+}
+```
+
+Kunci API Bedrock memakai `AWS_BEARER_TOKEN_BEDROCK`. Variabel AWS lain memasok SigV4 dan tidak disimpan sebagai akun kunci API
+OpenCode.
+
+## Vertex
+
+Google Vertex memakai Application Default Credentials (ADC) dan memerlukan proyek sebelum modelnya tersedia.
+Buat ADC lokal, lalu atur proyek dan lokasi di pengaturan penyedia.
+
+```bash
+gcloud auth application-default login
+```
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "google-vertex": {
+      "settings": {
+        "project": "my-project",
+        "location": "us-central1",
+      },
+    },
+  },
+}
+```
+
+OpenCode juga menyelesaikan proyek dari `GOOGLE_VERTEX_PROJECT`, `GOOGLE_CLOUD_PROJECT`, `GCP_PROJECT`, atau
+`GCLOUD_PROJECT`, dalam urutan itu. Ia menyelesaikan lokasi dari `GOOGLE_VERTEX_LOCATION`, `GOOGLE_CLOUD_LOCATION`, atau
+`VERTEX_LOCATION`, dan default-nya `global`, yang melayani paling banyak model.
+
+```bash
+GOOGLE_CLOUD_PROJECT=my-project GOOGLE_VERTEX_LOCATION=europe-west4 opencode --standalone
+```
+
+Akun layanan berfungsi melalui jalur ADC yang sama. Arahkan `GOOGLE_APPLICATION_CREDENTIALS` ke berkas JSON akun layanan
+dan tetap sediakan proyek melalui pengaturan atau salah satu variabel proyek di atas.
+
+```bash
+GOOGLE_APPLICATION_CREDENTIALS=/secure/vertex.json \
+GOOGLE_CLOUD_PROJECT=my-project \
+opencode --standalone
+```
+
+Gunakan satu ID penyedia `google-vertex` untuk model katalog Vertex Gemini, Anthropic, dan yang kompatibel dengan OpenAI. ID penyedia lama
+`google-vertex-anthropic` tidak tersedia di V2.
+
+### Vertex untuk organisasi
+
+Untuk menyiapkan Vertex bagi semua orang, kirim proyek dan lokasi dalam konfigurasi terkelola (lihat [Deploy](/enterprise#deploy)).
+Setiap orang lalu membuat ADC dengan `gcloud auth application-default login`.
+
+```jsonc title="/etc/opencode/opencode.json"
+{
+  "providers": {
+    "google-vertex": { "settings": { "project": "acme-ai", "location": "global" } },
+  },
+}
+```
+
+Berikan orang-orang **Vertex AI User** (`roles/aiplatform.user`) pada proyek.
+
+Dengan Workforce Identity Federation, orang-orang masuk ke Google Cloud dengan penyedia identitas Anda, seperti Okta atau Entra
+ID, melalui `gcloud`. Kirim konfigurasi login dengan MDM, lalu setiap orang menjalankan:
+
+```bash
+gcloud iam workforce-pools create-login-config \
+  locations/global/workforcePools/<pool>/providers/<provider> --output-file=login.json
+gcloud auth application-default login --login-config=login.json
+```
+
+### Vertex dengan identitas
+
+Opsional. Beri nama [identitas](/enterprise#company-sign-in) pada `google-vertex`, dan permintaan mengirim tokennya alih-alih
+ADC, misalnya agar orang masuk tanpa menginstal `gcloud`. Vertex menerima token akses Google OAuth, jadi identitas Google
+memakai `token: "access"`.
+
+```jsonc title="/etc/opencode/opencode.json"
+{
+  "identities": {
+    "google": {
+      "type": "oidc",
+      "name": "Acme Google",
+      "issuer": "https://accounts.google.com",
+      "client_id": "<client-id>.apps.googleusercontent.com",
+      "client_secret": "<client-secret>",
+      "scope": "openid email https://www.googleapis.com/auth/cloud-platform",
+      "token": "access",
+    },
+  },
+  "providers": {
+    "google-vertex": { "identity": "google", "settings": { "project": "acme-ai", "location": "global" } },
+  },
+}
+```
+
+Di konsol Google Cloud:
+
+1. Di **Google Auth Platform**, atur audiens ke **Internal**, agar hanya organisasi Anda yang masuk dan Google
+   tidak meninjau aplikasinya. Ini memerlukan Google Workspace atau Cloud Identity.
+2. Buat klien bertipe **Desktop app**. Google mewajibkan rahasia kliennya meskipun itu bukan rahasia di aplikasi desktop.
+
+Orang-orang tetap memerlukan peran Vertex AI User. OpenCode meminta token penyegaran dari Google, jadi orang-orang masuk lagi hanya saat
+Google memintanya. Login `gcloud` juga berfungsi sebagai identitas `command`:
+
+```jsonc
+{
+  "identities": {
+    "gcloud": { "type": "command", "name": "Google Cloud", "command": ["gcloud", "auth", "print-access-token"] },
+  },
+}
+```
+
+- Teruji: pengujian OpenCode memeriksa bahwa token identitas mencapai Gemini dan Claude di Vertex alih-alih ADC, dan bahwa
+  `{identity:<id>}` di header `Authorization` juga demikian.
+- Belum teruji: klien OAuth, perintah `gcloud`, dan Workforce Identity Federation di atas terhadap Google
+  Cloud itu sendiri.
+
+## Copilot
+
+GitHub Copilot mendukung OAuth perangkat alih-alih entri kunci API manual. Hubungkan **GitHub Copilot**, pilih GitHub.com atau
+GitHub Enterprise, selesaikan alur perangkat, lalu buka `/models`.
+
+```text
+/connect
+# Select GitHub Copilot, then Login with GitHub Copilot.
+/models
+```
+
+Untuk GitHub Enterprise, masukkan URL deployment atau domain saat diminta. OpenCode memakai endpoint API Copilot yang dikembalikan
+GitHub bila tersedia; jika tidak, ia menurunkan endpoint dari domain enterprise.
+
+```text
+company.ghe.com
+```
+
+Akun yang terhubung memerlukan akses Copilot Chat. Jika GitHub melaporkan tidak ada hak, daftar Copilot Free atau minta
+organisasi menetapkan kursi Copilot, lalu hubungkan lagi. OpenCode mengambil daftar model akun saat ini setelah login
+dan setiap kali akun Copilot aktif berubah.
+
+## Kong AI Gateway
+
+Arahkan OpenCode ke rute Kong yang menjalankan plugin [AI Proxy](https://developer.konghq.com/plugins/ai-proxy/) atau AI Proxy
+Advanced dalam format OpenAI default-nya. Gunakan URL rute seperti yang dilayani Kong, tanpa `/chat/completions`. Jalankan
+`/connect`, pilih Kong AI Gateway, dan masukkan URL rute serta kunci Anda; URL dilewati saat konfigurasi atau
+`KONG_BASE_URL` mengaturnya. Anda juga dapat menyediakan `KONG_API_KEY` ke server OpenCode. Kunci masuk ke header `apikey`
+yang dibaca plugin [key-auth](https://developer.konghq.com/plugins/key-auth/) Kong secara default; untuk rute yang
+`key_names`-nya menyebut header lain, atur header itu di `headers` alih-alih menyimpan kunci. Penyedia `kong` yang mengatur
+`package`-nya sendiri, seperti yang harus ditulis sebelum dukungan Kong ada, tetap mengirim kuncinya sebagai `Authorization: Bearer`.
+
+Kong tidak memiliki endpoint yang mencantumkan model. Saat rute menjawab `GET <route>/models` dengan daftar model OpenAI, seperti yang
+disiapkan panduan Kong untuk klien yang memerlukannya, OpenCode menambahkan model tersebut dan menyegarkannya setiap 10 menit. Jika tidak, cantumkan
+ID model di bawah `models`. Rute yang menetapkan satu model di AI Proxy hanya menerima ID itu. Model yang
+dikenal models.dev, seperti `gpt-5.2` atau `openai/gpt-5.2`, mendapatkan batas, dukungan alat dan gambar, serta tingkat penalarannya;
+nilai yang dikonfigurasi menang.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "kong": {
+      "settings": { "baseURL": "https://kong.example.com/openai" },
+      "models": {
+        "gpt-5.2": {},
+        "coder": { "modelID": "house-coder", "limit": { "context": 128000, "output": 16000 } },
+      },
+    },
+  },
+}
+```
+
+Agen pengodean mengirim permintaan besar. Naikkan `max_request_body_size` plugin AI Proxy pada rute, yang default-nya
+8 KB di Kong 3.9; permintaan di atasnya gagal dengan "request body doesn't contain valid prompts".
+
+Penemuan mengautentikasi seperti permintaan chat. Untuk rute di belakang plugin OpenID Connect Kong, atur
+`identity` penyedia ke salah satu [identitas](/enterprise#company-sign-in) Anda: `/connect` lalu hanya menawarkan login-nya, dan penemuan serta chat
+mengirim tokennya. Token di `headers` juga berfungsi, misalnya `"Authorization": "Bearer {env:KONG_TOKEN}"`. Untuk Kong
+Konnect's AI Gateway dengan login perusahaan, lihat [Gateway AI](/enterprise#kong-ai-gateway).
+
+## Ollama
+
+Mulai Ollama dan tarik model. OpenCode memeriksa `http://127.0.0.1:11434`, menemukan model completion, dan menambahkannya ke
+`/models` tanpa koneksi akun.
+
+```bash
+ollama serve
+ollama pull qwen3:8b
+```
+
+Arahkan OpenCode ke server Ollama jarak jauh atau melalui proxy dengan `settings.baseURL`. Sertakan `/v1`; OpenCode menurunkan
+jalur penemuan native `/api/tags` dan `/api/show` darinya. `apiKey` bersifat opsional dan dikirim sebagai token bearer ke permintaan penemuan dan
+model.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "ollama": {
+      "settings": {
+        "baseURL": "https://ollama.example.com/v1",
+        "apiKey": "{env:OLLAMA_API_KEY}",
+      },
+    },
+  },
+}
+```
+
+Penemuan disegarkan secara berkala dan mempertahankan inventaris sukses terakhir selama gangguan sementara. Model khusus embedding
+tidak muncul karena OpenCode hanya menambahkan model yang metadata Ollama-nya menyertakan kapabilitas `completion`.
+
+## Runtime
+
+LM Studio dan vLLM juga memiliki penemuan lokal bawaan. Endpoint default-nya adalah
+`http://127.0.0.1:1234/v1` dan `http://127.0.0.1:8000/v1`.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "lmstudio": {
+      "settings": { "baseURL": "http://gpu-host:1234/v1" },
+    },
+    "vllm": {
+      "settings": { "baseURL": "http://gpu-host:8000/v1" },
+    },
+  },
+}
+```
+
+LM Studio menemukan model bahasa dari `/api/v1/models`. vLLM memeriksa `/health` sebelum membaca `/v1/models`; penemuannya
+tidak dapat menyimpulkan dukungan alat, jadi model vLLM yang ditemukan dimulai dengan alat dinonaktifkan. Untuk runtime lain yang kompatibel dengan OpenAI,
+gunakan resep [penyedia kustom](#custom) dan cantumkan modelnya secara eksplisit.
+
+## Bifrost
+
+<Callout type="warning">
+  Dukungan Bifrost bersifat eksperimental dan dapat berubah di rilis mana pun. Fitur ini aktif di build pengembangan; di rilis, aktifkan
+  dengan `"experimental": { "bifrost": true }` atau `OPENCODE_FLAGS=bifrost`.
+</Callout>
+
+Jalankan `/connect`, pilih Bifrost, dan masukkan URL gateway [Bifrost](https://docs.getbifrost.ai) Anda, seperti
+`http://localhost:8080`, dengan atau tanpa `/v1`, dan [virtual key](https://docs.getbifrost.ai/features/governance/virtual-keys).
+URL dilewati saat konfigurasi atau `BIFROST_BASE_URL` mengaturnya. Anda juga dapat menyediakan `BIFROST_API_KEY` ke server OpenCode,
+atau mengaturnya di konfigurasi, di mana URL menyertakan `/v1`. Gateway yang tidak menegakkan virtual key berfungsi dengan
+URL saja.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "experimental": { "bifrost": true },
+  "providers": {
+    "bifrost": {
+      "settings": {
+        "baseURL": "https://bifrost.example.com/v1",
+        "apiKey": "{env:BIFROST_API_KEY}",
+      },
+      "headers": { "x-bf-dim-team": "platform" },
+    },
+  },
+}
+```
+
+OpenCode mencantumkan model yang boleh digunakan virtual key dari `/v1/models` berdasarkan ID Bifrost, seperti `bifrost/openai/gpt-5.2`,
+dengan batas konteks dan output serta harga yang dilaporkan Bifrost, yang dipakai anggarannya. Dukungan alat, gambar, dan penalaran
+berasal dari model yang sama di models.dev; model yang tidak dikenal models.dev tetap mengaktifkan pemanggilan alat, dan model embedding, gambar,
+serta audio dikecualikan. Daftar disegarkan setiap 10 menit dan saat kunci atau konfigurasi berubah, dan daftar terakhir
+tetap ada selama gangguan. Timpa model di bawah `models`; nilai Anda menang.
+
+Kunci masuk ke header `x-bf-vk` Bifrost, yang juga menerima kunci tanpa prefiks `sk-bf-`. Penemuan mengirim header yang sama
+dengan permintaan chat. Kunci yang ditolak tampil sebagai membutuhkan kunci baru di `/connect`, dan penolakan Bifrost, seperti
+model di luar daftar izin kunci, menyebutkan apa yang harus diubah. Batas anggaran dan laju dikembalikan sesuai cara Bifrost menyatakan.
+
+Bifrost Enterprise juga menerima token dari penyedia identitas Anda alih-alih virtual key. Definisikan identitas di bawah
+`identities` (lihat [login perusahaan](/enterprise#company-sign-in)) dan beri nama sebagai `identity` penyedia: `/connect` lalu
+hanya menawarkan login-nya, penemuan dan chat mengirim tokennya sebagai token bearer, dan selama belum masuk model yang ditemukan
+disembunyikan. Bifrost sumber terbuka tidak memvalidasi token ini.
+
+## Portkey
+
+<Callout type="warning">
+  Dukungan Portkey bersifat eksperimental dan dapat berubah di rilis mana pun. Fitur ini aktif di build pengembangan; di rilis, aktifkan
+  dengan `"experimental": { "portkey": true }` atau `OPENCODE_FLAGS=portkey`.
+</Callout>
+
+Jalankan `/connect`, pilih Portkey, dan masukkan kunci API Portkey. OpenCode mencantumkan model di
+[Model Catalog](https://portkey.ai/docs/product/model-catalog) ruang kerja itu berdasarkan ID lengkapnya, seperti `portkey/@openai-prod/gpt-4o`.
+Biarkan URL gateway kosong untuk Portkey Cloud, atau masukkan URL gateway yang di-hosting sendiri atau hibrida Anda, dengan atau tanpa `/v1`.
+Anda juga dapat menyediakan `PORTKEY_API_KEY` dan `PORTKEY_BASE_URL` ke server OpenCode, atau mengaturnya di konfigurasi:
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "experimental": { "portkey": true },
+  "providers": {
+    "portkey": {
+      "settings": {
+        "baseURL": "https://portkey-gateway.example.com/v1",
+        "apiKey": "{env:PORTKEY_API_KEY}",
+      },
+      "headers": { "x-portkey-config": "pc-team-defaults" },
+    },
+  },
+}
+```
+
+OpenCode mengirim kunci di `x-portkey-api-key` dan sebagai token bearer. Penemuan membaca `/v1/models` dengan header yang sama dengan
+permintaan chat, jadi kunci atau JWT yang diatur di `headers` berfungsi tanpa `/connect`. Dengan konfigurasi atau header `x-portkey-provider`,
+Portkey [mencantumkan](https://portkey.ai/docs/api-reference/inference-api/models/models) model penyedia itu sendiri sebagai gantinya;
+tambahkan `"x-portkey-fetch-integrated-models": "true"` untuk mempertahankan model katalog. Kunci memerlukan scope `models.list` atau
+`completions.write`. Kunci yang ditolak tampil sebagai membutuhkan kunci baru di `/connect`.
+
+Portkey Enterprise juga menerima JWT dari penyedia identitas Anda sebagai kunci. Definisikan identitas di bawah `identities`
+(lihat [login perusahaan](/enterprise#company-sign-in)), beri nama sebagai `identity` penyedia, dan letakkan tokennya di header Portkey, seperti di bawah.
+Tanpa header itu, token dikirim sebagai token bearer, yang juga dibaca Portkey. Penemuan dan chat mengirim token yang sama,
+`/connect` hanya menawarkan **Sign in with** identitas tersebut, dan selama belum masuk model yang ditemukan disembunyikan.
+
+```jsonc title="opencode.jsonc"
+{
+  "providers": {
+    "portkey": { "identity": "acme", "headers": { "x-portkey-api-key": "{identity:acme}" } },
+  },
+}
+```
+
+Daftar Portkey tidak memiliki batas, kapabilitas, atau harga, jadi OpenCode mengambilnya dari model yang sama di models.dev, dan mengecualikan
+model embedding, gambar, serta audio yang dikenalnya. Model yang tidak dikenal models.dev tetap mengaktifkan pemanggilan alat, hanya menerima teks,
+dan memakai batas default. Model Claude mendapatkan breakpoint cache prompt Anthropic. Daftar disegarkan setiap 10
+menit dan saat kunci atau konfigurasi berubah, dan daftar terakhir tetap ada selama gangguan. Timpa model di bawah `models`;
+nilai Anda menang dan sisanya berasal dari penemuan.
+
+## Gateway
+
+OpenRouter memakai runtime dan katalog native-nya. Sediakan `OPENROUTER_API_KEY` ke server OpenCode atau hubungkan akun
+OpenRouter, lalu rujuk model dengan ID model OpenRouter lengkap setelah prefiks penyedia.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "openrouter/anthropic/claude-sonnet-5.5",
+}
+```
+
+Pertahankan paket OpenRouter native saat menimpa endpointnya atau merutekan melalui gateway yang kompatibel dengan OpenRouter.
+Ini mempertahankan perilaku permintaan dan penalaran OpenRouter.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "openrouter": {
+      "settings": {
+        "baseURL": "https://openrouter-gateway.example.com/api/v1",
+      },
+      "headers": {
+        "X-Gateway-Tenant": "engineering",
+      },
+    },
+  },
+}
+```
+
+Untuk gateway yang mengekspos API kompatibel OpenAI tetapi memiliki inventaris modelnya sendiri, definisikan penyedia kustom sebagai gantinya.
+Kunci konfigurasi menjadi prefiks penyedia dan setiap kunci `models` menjadi ID model yang dapat dipilih.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "company/coder",
+  "providers": {
+    "company": {
+      "env": ["COMPANY_GATEWAY_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "https://gateway.example.com/v1",
+      },
+      "models": {
+        "coder": { "modelID": "upstream/coder-v2" },
+      },
+    },
+  },
+}
+```
+
+### Penemuan model gateway
+
+Alih-alih mencantumkan setiap model, penyedia kustom dapat membacanya dari gateway dengan `discovery`. `format` menyatakan apa
+yang dijawab gateway. Tanpa `path`, daftar dibaca di sebelah base URL, di sini
+`https://gateway.example.com/v1/models`:
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "company": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "https://gateway.example.com/v1" },
+      "identity": "acme",
+      "discovery": { "format": "openai" },
+    },
+  },
+}
+```
+
+| `format` | Membaca | Default `path` |
+| --- | --- | --- |
+| `openai` | ID model dari daftar gaya OpenAI, mengikuti `has_more` dan `last_id`. | Jalur base URL dan `/models` |
+| `openrouter` | Juga batas konteks dan output, modalitas input, dukungan alat dan penalaran, serta harga, seperti yang dicantumkan OpenRouter dan Bifrost. | Jalur base URL dan `/models` |
+| `litellm` | Info model LiteLLM, atau daftar biasa bila kunci tidak dapat membaca info model. | Jalur base URL tanpa `/v1`, dan `/v1/model/info` |
+
+`path` adalah jalur URL pada host base URL, bukan ditambahkan ke base URL. Jalur itu tidak dapat menunjuk host lain. Dengan
+`"baseURL": "https://gw.example.com/openai/v1"`:
+
+| `discovery` | Daftar model |
+| --- | --- |
+| `{ "format": "openai" }` | `https://gw.example.com/openai/v1/models` |
+| `{ "format": "litellm" }` | `https://gw.example.com/openai/v1/model/info` |
+| `{ "format": "openai", "path": "/models" }` | `https://gw.example.com/models` |
+| `{ "format": "openai", "path": "/openai/v1/models" }` | `https://gw.example.com/openai/v1/models`, sama dengan default |
+
+Penemuan mengautentikasi seperti chat: token [identitas](/enterprise#company-sign-in), atau jika tidak ada, kunci yang disimpan di
+`/connect`, variabel `env` penyedia, atau `settings.apiKey`, dengan `headers` penyedia. Apa yang tidak dilaporkan gateway berasal dari model yang sama di models.dev,
+dicari berdasarkan ID-nya dengan atau tanpa prefiks `provider/`.
+Model embedding dan non-chat lain di models.dev dikecualikan, begitu juga harganya, karena gateway mungkin menagih
+secara berbeda. Model yang tidak dijelaskan siapa pun tetap mengaktifkan pemanggilan alat dan hanya menerima teks. Entri `models` Anda menang atas
+nilai yang ditemukan.
+
+Daftar disegarkan setiap 10 menit dan saat konfigurasi, kunci, atau login berubah, dan tetap seperti semula saat gateway
+mati. Kunci yang ditolak gateway tampil sebagai membutuhkan kunci baru di `/connect`, dan model yang ditemukan disembunyikan sampai
+kunci baru berfungsi. Saat identitas belum masuk, model yang ditemukan disembunyikan dan yang dikonfigurasi tetap ada. Penyedia
+`litellm`, `kong`, `portkey`, dan `bifrost` menemukan modelnya sendiri dan mengabaikan `discovery`.
+
+## LiteLLM
+
+Untuk tim, letakkan URL proxy di [konfigurasi sistem](/config#locations) pada setiap mesin. Tambahkan
+[kebijakan](/policies#providers) jika LiteLLM harus menjadi satu-satunya penyedia:
+
+```jsonc title="/Library/Application Support/opencode/opencode.json"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "litellm": { "settings": { "baseURL": "https://ai.company.example" } },
+  },
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "litellm", "effect": "allow" },
+  ],
+}
+```
+
+Setiap pengembang lalu menjalankan `/connect`, memilih LiteLLM, dan memilih **Sign in with LiteLLM**. Browser membuka halaman login
+proxy: penyedia identitas Anda saat LiteLLM menyiapkan SSO, atau nama pengguna dan kata sandi LiteLLM. Setelah
+masuk, mereka memilih tim dan menyetujui. OpenCode mencantumkan model yang dapat digunakan pengguna dan tim tersebut, serta memperbarui
+login dengan sendirinya, jadi tidak ada yang menempel kunci atau masuk setiap hari. Menghapus koneksi juga mengeluarkannya dari proxy.
+
+Untuk memakai beberapa proxy dalam sesi yang sama, beri setiap proxy ID penyedia dan atur `canonical`-nya ke `litellm`.
+
+```jsonc title="opencode.jsonc"
+{
+  "providers": {
+    "staging": { "canonical": "litellm", "settings": { "baseURL": "https://staging.example.com" } },
+    "production": { "canonical": "litellm", "settings": { "baseURL": "https://production.example.com" } },
+  },
+}
+```
+
+Hubungkan ke setiap penyedia secara terpisah di `/connect`. Model bernama `coder` di kedua proxy muncul sebagai `staging/coder` dan `production/coder`. Keluar dari salah satu penyedia membuat yang lain tetap terhubung.
+
+Untuk membuat orang masuk dengan penyedia identitas perusahaan Anda sebagai gantinya, melalui autentikasi JWT LiteLLM, lihat
+[Gateway AI](/enterprise#litellm).
+
+Login browser memerlukan LiteLLM v1.99.0 atau lebih baru. Lihat dokumen [login CLI](https://docs.litellm.ai/docs/proxy/cli_sso#browser-sign-in-with-pkce) LiteLLM untuk sisi proxy, termasuk
+berapa lama kunci login berlaku. [SSO](https://docs.litellm.ai/docs/proxy/admin_ui_sso) LiteLLM gratis hingga
+5 pengguna dan memerlukan lisensi LiteLLM Enterprise di atasnya.
+
+Tanpa konfigurasi sistem, `/connect` meminta URL proxy terlebih dahulu. Untuk satu mesin, CI, atau proxy lama, pilih
+**LiteLLM API key** sebagai gantinya dan masukkan kunci LiteLLM; virtual key hanya mencantumkan model yang dapat dipanggilnya. Anda juga dapat
+menyediakan `LITELLM_API_KEY` (atau `LITELLM_PROXY_API_KEY`) dan `LITELLM_BASE_URL` (atau `LITELLM_PROXY_URL`) ke
+server OpenCode, atau mengaturnya di konfigurasi. URL berfungsi dengan atau tanpa `/v1`. Penemuan mengautentikasi seperti permintaan chat:
+dengan login atau kunci tersimpan, variabel `env` penyedia atau `settings.apiKey`, ditambah `headers`
+yang diatur pada penyedia.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "litellm": {
+      "settings": {
+        "baseURL": "https://litellm.example.com",
+        "apiKey": "{env:LITELLM_API_KEY}",
+      },
+    },
+  },
+}
+```
+
+OpenCode membaca `/v1/model/info` proxy dan menambahkan model chat dengan batas konteks dan output, pemanggilan alat,
+input gambar dan PDF, tingkat penalaran, serta harga. Model embedding, gambar, audio, dan non-chat lainnya dikecualikan. Apa yang
+tidak dilaporkan LiteLLM berasal dari model yang sama di models.dev, dicari berdasarkan ID yang diekspos atau ID upstream model, tanpa
+menyalin harga models.dev. Alat dan gambar hanya tetap nonaktif bila keduanya tidak menjelaskan modelnya. Model Claude mendapatkan
+breakpoint cache prompt Anthropic. Saat nama model memiliki beberapa deployment, OpenCode memakai batas terkecil di antaranya. Kunci
+yang mungkin tidak dapat membaca info model beralih ke `/v1/models`, yang memberikan batas tetapi tanpa kapabilitas, jadi model yang Anda cantumkan di bawah
+`models` mempertahankan miliknya sendiri. Tanpa harga cache, token yang di-cache dihargai sebagai input. Daftar disegarkan setiap 10 menit dan
+saat kunci atau konfigurasi berubah, dan daftar terakhir tetap ada selama gangguan.
+
+Tingkat penalaran berasal dari metadata model. Saat deployment model mendeklarasikan `reasoning_effort_levels`,
+OpenCode menawarkan persis itu, secara berurutan, dan mengalahkan models.dev, sehingga proxy yang mengiklankan `off`, `low`, `high`,
+`xhigh` mendapatkan keempatnya alih-alih `low`, `medium`, dan `high` generik.
+
+- Saat deployment dari satu nama model berbeda, hanya tingkat yang dideklarasikan semuanya yang ditawarkan. Jika hanya sebagian
+  deployment yang mendeklarasikan tingkat, model tidak menawarkan varian tingkat penalaran sama sekali, baik milik models.dev maupun low,
+  medium, dan high generik.
+- Daftar kosong juga tidak menawarkan varian tingkat penalaran. Tanpa tingkat yang dideklarasikan, tingkat penalaran models.dev berlaku saat ia mengenal
+  modelnya, dan jika tidak, low, medium, dan high generik tetap ada.
+- Model mengambil `default_reasoning_effort` sebagai tingkat penalaran default-nya hanya saat setiap deployment menyebut tingkat penalaran yang sama
+  di antara varian yang ditawarkan, termasuk models.dev dan tangga generik. `reasoning_effort` per deployment di
+  `litellm_params` bukan bagian dari jawaban endpoint ini.
+- Varian yang dipilih, atau `settings.reasoningEffort` di bawah model di konfigurasi, menimpa default tersebut.
+- Metadata `reasoning_modes` yang terpisah adalah dimensi berbeda dan tidak pernah menjadi pilihan tingkat penalaran.
+
+Timpa model yang ditemukan di bawah `models`; nilai Anda menang dan sisanya berasal dari LiteLLM dan models.dev. LiteLLM tidak melaporkan tipe
+untuk beberapa model gambar, jadi nonaktifkan model yang muncul sebagai model chat:
+
+```jsonc title="opencode.jsonc"
+{
+  "providers": {
+    "litellm": {
+      "models": {
+        "qwen-coder": { "capabilities": { "tools": true }, "limit": { "context": 32768 } },
+        "dall-e": { "disabled": true },
+      },
+    },
+  },
+}
+```
+
+## Error
+
+Error penyedia dan model biasanya mengidentifikasi tahap yang gagal. Periksa lingkungan proses server dan ID model
+yang persis sebelum mengubah paket.
+
+| Error atau gejala | Periksa |
+| --- | --- |
+| `No model is available for session ...` | Tidak ada model yang diaktifkan yang dapat dipilih saat ini. Selesaikan penyiapan khusus penyedia, lalu pilih model di `/models`. |
+| `Model unavailable: provider/model` | Penyedia tidak aktif, ID model tidak ada atau dinonaktifkan, atau penemuan dinamis tidak lagi mengembalikannya. Untuk alias kustom, periksa kunci peta `models`, bukan `modelID`. |
+| `Cannot initialize provider/model: NAME is required to resolve the provider endpoint` | Placeholder `${NAME}` masih tersisa di `baseURL`. Atur variabel itu di server OpenCode atau ganti templat dengan endpoint lengkap. |
+| `Azure resource name is missing` | Atur `providers.azure.settings.resourceName`, `AZURE_RESOURCE_NAME`, atau `settings.baseURL` lengkap. |
+| Vertex tidak muncul | Atur proyek yang dapat diselesaikan di pengaturan penyedia atau variabel proyek yang didukung. ADC saja tidak mengaktifkan penyedia. |
+| Bedrock tidak muncul | Sediakan profil atau input rangkaian kredensial AWS lain yang didukung. `AWS_REGION` saja hanya memilih wilayah. |
+| Ollama tidak memiliki model | Pastikan server mengekspos `/api/tags` dan `/api/show` di jalur yang diturunkan dari `baseURL`, dan bahwa `/api/show` melaporkan kapabilitas `completion`. |
+| `Your Google account doesn't have an eligible Google AI Ultra plan` | Masuk dengan Akun Google yang memiliki paket tersebut, atau periksa di [ai.dev/ultra](https://ai.dev/ultra). |
+| Copilot tidak memiliki model | Pastikan akun OAuth aktif memiliki akses Copilot Chat. Sinkronisasi model yang gagal dicatat sebagai `failed to sync GitHub Copilot models`. |
+| `Claude Code is not installed` | Instal Claude Code, atau atur `OPENCODE_CLAUDE_PATH` ke jalurnya. |
+| `Claude Code is not logged in` | Jalankan `claude auth login`, lalu hubungkan Claude Agent lagi. Dengan `configDir`, jalankan perintah yang ditampilkan error untuk folder itu. |
+| `Claude Code ... is too old` | Jalankan `claude update`. |
+
+V2 menolak ID penyedia yang sudah dihentikan dengan pengganti langsung. Gunakan `azure/<model>` alih-alih
+`azure-cognitive-services/<model>`, dan `google-vertex/<model>` alih-alih `google-vertex-anthropic/<model>`.
+
+## WebSockets
+
+OpenAI, xAI, dan model Azure Responses yang didukung dapat mempertahankan satu koneksi WebSocket terbuka per sesi. Langkah berurutan
+memakai ulang prefiks permintaan yang tidak berubah dan hanya mengirim konten yang ditambahkan sejak respons sebelumnya, mengurangi unggahan dalam sesi panjang.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "openai": {
+      "settings": { "transport": "http" },
+    },
+  },
+}
+```
+
+Perilaku WebSocket mengikuti aturan berikut:
+
+- Penyedia bawaan memilih rute yang didukung sesuai kebijakannya sendiri.
+- `settings.transport: "websocket"` penyedia mengaktifkannya; `"http"` menonaktifkannya.
+- `"websocket"` pada rute tanpa kanal WebSocket mencatat peringatan dan beralih ke HTTP.
+- Perangkuman penyedia OpenAI memakai koneksi yang sama.
+- xAI hanya melanjutkan dari respons tersimpan. Dengan default `store: false`, setiap langkah dikirim penuh melalui koneksi yang dipakai ulang.
+- Socket yang tertutup tersambung kembali pada langkah berikutnya. Jika koneksi tidak dapat dibuka, sesi berlanjut melalui HTTP.
+- Plugin penyedia dengan hook `http.request` atau `http.response` tetap di HTTP agar setiap permintaan tetap dapat diamati.

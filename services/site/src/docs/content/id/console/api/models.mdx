@@ -1,0 +1,207 @@
+---
+title: "API daftar model"
+description: "Tampilkan model yang dapat dipakai ruang kerja, beserta batas, harga, kemampuan, dan URL Console untuk memanggil masing-masing model."
+---
+
+Ada dua jenis daftar model. [Daftar Console](#console-model-list) mengembalikan semua yang dapat dipakai ruang kerja,
+termasuk penyedia yang terhubung. [Daftar inferensi](#inference-model-lists) mengembalikan katalog publik OpenCode Models dan
+Go dalam bentuk daftar OpenAI.
+
+| Daftar                                              | Mengembalikan                                                                                  | Kunci    |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------- |
+| [`/console/api/v1/models`](#console-model-list)     | Setiap penyedia dan model yang dapat dipakai pemanggil, dengan suntingan ruang kerja diterapkan. | Wajib    |
+| [`/inference/v1/models`](#inference-model-lists)    | OpenCode Models. Setiap model publik tanpa kunci; dengan kunci, model yang dapat dipakai ruang kerja kunci tersebut. | Opsional |
+| [`/inference/go/v1/models`](#inference-model-lists) | Model [Go](/console/go), dalam bentuk yang sama.                                               | Opsional |
+
+Gunakan daftar Console bila klien Anda harus menawarkan model yang sama dengan OpenCode, termasuk penyedia yang terhubung.
+Gunakan daftar inferensi bila Anda hanya memerlukan OpenCode Models atau Go, atau bila Anda belum memiliki kunci dan ingin
+katalog publik.
+
+## Daftar model Console
+
+`GET https://opencode.ai/console/api/v1/models` mengembalikan setiap penyedia yang dapat dipakai pemanggil, dan di
+bawahnya model yang dapat dipanggil.
+
+```bash
+curl --fail-with-body "https://opencode.ai/console/api/v1/models" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+Setiap anggota ruang kerja dapat memanggilnya: dari sesi browser, login OpenCode, [kunci API pribadi](/console/api#personal-api-keys),
+atau [kunci akun layanan](/console/api#service-accounts) dengan **Models › Read**. Endpoint ini memakai aturan yang sama
+dengan konfigurasi OpenCode yang dihasilkan Console, jadi daftarnya cocok dengan yang ditampilkan `/models` di OpenCode.
+Responsnya tidak pernah di-cache (`Cache-Control: private, no-store`).
+
+### Penyedia
+
+Responsnya adalah objek dengan kunci ID penyedia, yaitu ID yang dipakai OpenCode.
+
+| ID penyedia                 | Penyedia                                                                                                                         |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `opencode`                  | [OpenCode Models](/console/models), dibayar dari kredit ruang kerja.                                                             |
+| `opencode-go`               | Model [Go](/console/go). Hanya ada dengan langganan Go.                                                                          |
+| `console-<connection slug>` | [Koneksi](/console/providers) yang ditambahkan ruang kerja, seperti `console-openai`, `console-anthropic`, atau `console-aws-bedrock`. |
+
+Setiap penyedia memiliki `id`, `name`, dan `models`. `name` adalah nama yang ditampilkan OpenCode, biasanya nama ruang kerja
+diikuti nama penyedia. `models` adalah objek dengan kunci ID model.
+
+### Contoh
+
+Dipotong menjadi satu penyedia dan satu model:
+
+```json
+{
+  "opencode": {
+    "id": "opencode",
+    "name": "Acme Inc. / OpenCode",
+    "models": {
+      "claude-sonnet-5-5": {
+        "type": "chat",
+        "id": "claude-sonnet-5-5",
+        "canonical_id": "anthropic/claude-sonnet-5-5",
+        "name": "Claude Sonnet 5.5",
+        "description": "Fast Claude model for everyday coding, agents, and knowledge work",
+        "family": "claude-sonnet",
+        "open_weights": false,
+        "knowledge": "2026-06",
+        "release_date": "2026-09-28",
+        "last_updated": "2026-09-28",
+        "modalities": {
+          "input": ["text", "image/jpeg", "image/png", "application/pdf"],
+          "output": ["text"]
+        },
+        "capabilities": {
+          "tools": { "supported": true },
+          "reasoning": {
+            "supported": true,
+            "effort": ["low", "medium", "high", "xhigh", "max"]
+          }
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 128000
+        },
+        "cost": {
+          "text": {
+            "input": {
+              "price": 2,
+              "cache": { "read": 0.1, "write": 2.5 }
+            },
+            "output": { "price": 10 }
+          }
+        },
+        "api": {
+          "messages": {
+            "base_url": "https://opencode.ai/inference/anthropic/v1",
+            "sdk": {
+              "aisdk": "@ai-sdk/anthropic",
+              "opencodeai": "@opencode/ai/providers/anthropic"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+### Bidang
+
+Setiap model adalah entri v2 [models.dev](https://models.dev) dengan suntingan ruang kerja diterapkan, jadi bidangnya
+adalah yang [dipublikasikan models.dev](https://models.dev/experimental/v2.0/api.json). Model yang dinonaktifkan, dan model
+yang ditandai usang oleh models.dev, tidak disertakan.
+
+| Bidang         | Arti                                                                                                                                                                                                                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`         | Jenis model, seperti `chat`, `embedding`, `image`, `video`, `transcription`, `speech`, atau `decision`.                                                                                                                                                                                 |
+| `id`           | ID model yang dikirim dalam permintaan. Ini juga kunci di `models`.                                                                                                                                                                                                                   |
+| `name`         | Nama tampilan.                                                                                                                                                                                                                                                                       |
+| `limit`        | `context` adalah jendela konteks. `input` membatasi input permintaan bila model menetapkannya. `output` membatasi respons.                                                                                                                                                             |
+| `cost`         | Dolar AS. `text.input.price`, `text.input.cache.read`, `text.input.cache.write`, dan `text.output.price` per 1M token. Model transkripsi memakai `audio.input` dengan `unit: "minute"`, dan model suara yang ditagih per karakter memakai `text.input` dengan `unit: "character"`, dengan harga per 1M karakter. `0` berarti gratis. Bidang cache yang tidak ada berarti model tidak memiliki harga cache. Beberapa model menambahkan `cost.multipliers`, yang menaikkan harga pada waktu yang disebutnya. |
+| `capabilities` | Apa yang dapat dilakukan model, seperti panggilan alat dan tingkat penalaran.                                                                                                                                                                                                       |
+| `modalities`   | Jenis input yang diterima, seperti `text`, `image/png`, atau `application/pdf`, dan jenis output.                                                                                                                                                                                     |
+| `api`          | URL Console dan SDK untuk model ini. Lihat [API model](#model-api).                                                                                                                                                                                                                  |
+
+### API model
+
+`api` memiliki satu entri, dengan kunci protokol yang dipakai model: `chat-completions` untuk OpenAI Chat Completions, `responses`
+untuk OpenAI Responses, `messages` untuk Anthropic Messages, `generate-content` untuk Gemini, `embeddings` untuk
+[OpenAI Embeddings](/console/models#embedding-models), `transcriptions` untuk
+[OpenAI Transcriptions](/console/api/inference#speech-to-text), dan `speech` untuk
+[OpenAI Speech](/console/api/inference#text-to-speech). Entri ini adalah entri
+models.dev untuk protokol tersebut dengan URL vendor diganti URL Console, dan protokol lain tidak disertakan.
+
+| Bidang           | Arti                                                                                                                                                                                                                                               |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `base_url`       | Tujuan pengiriman permintaan untuk model ini. OpenCode Models memakai `https://opencode.ai/inference/...`, Go memakai `https://opencode.ai/inference/go/...`, dan koneksi memakai URL API Console-nya, `https://opencode.ai/inference/custom/<connection_id>`. |
+| `sdk.aisdk`      | Paket AI SDK untuk protokol tersebut, yang sama dengan di tabel [endpoint model](/console/models#endpoints).                                                                                                                                       |
+| `sdk.opencodeai` | Modul penyedia yang sesuai yang dimuat OpenCode.                                                                                                                                                                                                   |
+
+Model pada koneksi yang Anda tambahkan terlihat seperti ini. Tambahkan jalur protokolnya, seperti `/chat/completions` atau
+`/responses`, seperti dijelaskan di [API Penyedia](/console/api/providers#endpoints).
+
+```json
+"api": {
+  "responses": {
+    "base_url": "https://opencode.ai/inference/custom/conn_...",
+    "sdk": {
+      "aisdk": "@ai-sdk/openai",
+      "opencodeai": "@opencode/ai/providers/openai/responses"
+    }
+  }
+}
+```
+
+## Daftar model inferensi
+
+`GET https://opencode.ai/inference/v1/models` menampilkan OpenCode Models, dan `GET https://opencode.ai/inference/go/v1/models`
+menampilkan model Go. Keduanya mengembalikan bentuk daftar OpenAI.
+
+```bash
+curl https://opencode.ai/inference/v1/models
+```
+
+Dipotong menjadi satu model dan bidang umumnya:
+
+```json
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "claude-sonnet-5-5",
+      "object": "model",
+      "created": 1795006281,
+      "owned_by": "opencode",
+      "name": "Claude Sonnet 5.5",
+      "type": "chat",
+      "limit": { "context": 1000000, "output": 128000 },
+      "cost": {
+        "text": {
+          "input": { "price": 2, "cache": { "read": 0.1, "write": 2.5 } },
+          "output": { "price": 10 }
+        }
+      }
+    }
+  ]
+}
+```
+
+Tanpa kunci, daftar berisi setiap model publik. Dengan kunci, daftar hanya berisi model yang dapat dipakai ruang kerja
+kunci tersebut, jadi kunci akun layanan memerlukan **Models › Read**. Kirim kunci di `Authorization: Bearer` atau
+`x-api-key`. Model yang privat atau usang tidak disertakan.
+
+Setiap item diawali dengan `id`, `object`, `created`, dan `owned_by` dari OpenAI, lalu bidang models.dev yang sama
+dengan yang dipakai [daftar Console](#fields): `name`, `type`, `limit`, `cost`, `capabilities`, `modalities`, `api`, `family`,
+`release_date`, dan lainnya. Berbeda dari daftar Console, daftar inferensi tidak menyertakan koneksi ruang kerja. Jika
+data models.dev sementara tidak tersedia, item tetap muncul dengan hanya bidang OpenAI, dan `name` sama dengan ID.
+
+Setiap model Go juga memiliki `go`: batas penggunaan bulanannya di setiap paket (`monthly_usage`), apakah model dilatih
+dengan permintaan (`training`), apakah tidak menyimpan data Anda sama sekali (`zdr`), dan apakah beberapa negara ditolak
+mengaksesnya (`limited_regions`).
+
+## Kesalahan
+
+| Status | Arti                                                                                   |
+| ------ | -------------------------------------------------------------------------------------- |
+| `401`  | Tidak ada kredensial, atau kunci kedaluwarsa atau dicabut.                             |
+| `403`  | Kunci tidak dapat menampilkan model. Kunci akun layanan dan **Custom** memerlukan **Models › Read**. |

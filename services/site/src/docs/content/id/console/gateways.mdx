@@ -1,0 +1,170 @@
+---
+title: "Gateway"
+description: "Arahkan model OpenCode Console dan Go melalui LiteLLM, Bifrost, Portkey, atau Kong AI Gateway."
+---
+
+Tempatkan gateway AI di depan OpenCode Console untuk memberikan tim Anda satu endpoint, kunci, dan log penggunaan di seluruh Console, Go,
+dan penyedia Anda yang lain. Gateway memanggil Console seperti klien lain, jadi penggunaan ditagihkan ke ruang kerja yang memiliki
+kunci API.
+
+Setiap model teks berfungsi melalui API OpenAI Chat Completions karena Console menerjemahkan permintaan ke API native model saat diperlukan.
+Contoh di bawah memakai penyedia yang kompatibel dengan OpenAI.
+
+## Sebelum memulai
+
+Buat [kunci API pribadi](/console/harnesses#get-an-api-key) atau [kunci akun layanan](/console/api#service-accounts) di
+Console dan simpan di gateway. Klien diautentikasi ke gateway dengan kunci milik gateway sendiri.
+
+| Paket                          | Base URL kompatibel OpenAI                   | Base URL Anthropic Messages                  |
+| ------------------------------ | -------------------------------------------- | -------------------------------------------- |
+| Console Models (pay-as-you-go) | `https://opencode.ai/inference/openai/v1`    | `https://opencode.ai/inference/anthropic`    |
+| Go                             | `https://opencode.ai/inference/go/openai/v1` | `https://opencode.ai/inference/go/anthropic` |
+
+Klien menambahkan `/chat/completions` atau `/responses` ke base URL OpenAI dan `/v1/messages` ke base URL Anthropic.
+Jalur base `https://opencode.ai/zen` dan `https://opencode.ai/zen/go` yang lebih lama tetap menjadi alias yang kompatibel. Gunakan
+jalur `/inference` di konfigurasi baru.
+
+### Sesi
+
+Go memerlukan header `x-opencode-session` yang stabil pada permintaan inferensi. Console Models juga memakainya untuk cache prompt.
+Kirim satu ID stabil per percakapan, bukan ID baru di setiap permintaan dan bukan satu ID bersama lintas percakapan. Permintaan keputusan
+dan embedding tidak memerlukannya.
+
+```text
+x-opencode-session: ses_...
+```
+
+Console juga mengenali header sesi native yang dikirim oleh Claude Code, Codex, Hermes, dan Pi.
+
+### Model dan biaya
+
+Ambil ID model dan metadata dari `https://opencode.ai/inference/v1/models` untuk Console Models atau
+`https://opencode.ai/inference/go/v1/models` untuk Go. Setiap entri menyertakan `limit`, `cost`, `capabilities`, `modalities`,
+dan objek `api` dengan base URL untuk setiap protokol yang didukung. Lihat
+[Daftar model inferensi](/console/api/models#inference-model-lists) untuk field responsnya.
+
+```bash
+curl https://opencode.ai/inference/v1/models
+```
+
+Respons menyertakan `usage.cost`, jumlah yang ditagihkan ke saldo Anda, dan `usage.opencode.list_cost`, harga daftar model.
+`usage.cost` adalah `0` untuk permintaan Go dalam jatah Anda, jadi gunakan `usage.opencode.list_cost` untuk pelacakan biaya
+di Go. Lihat [Biaya](/console/api/inference#cost).
+
+## LiteLLM
+
+LiteLLM memiliki penyedia bawaan `opencode_go/`. Ini memilih API hulu dari model dan meneruskan ID sesi yang diberikan sebagai
+`x-opencode-session`. Gunakan `openai/` atau `anthropic/` dengan `api_base` untuk Console Models.
+
+```yaml title="config.yaml"
+model_list:
+  - model_name: go-glm
+    litellm_params:
+      model: opencode_go/glm-5.3-flash
+      api_key: os.environ/OPENCODE_API_KEY
+  - model_name: console-glm
+    litellm_params:
+      model: openai/glm-5.3
+      api_base: https://opencode.ai/inference/openai/v1
+      api_key: os.environ/OPENCODE_API_KEY
+  - model_name: console-claude
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+      api_base: https://opencode.ai/inference/anthropic
+      api_key: os.environ/OPENCODE_API_KEY
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+```
+
+Tetapkan kedua kunci dan mulai proxy.
+
+```bash
+export OPENCODE_API_KEY="oc_sk_..."
+export LITELLM_MASTER_KEY="sk-..."
+litellm --config config.yaml --port 4000
+```
+
+Kirim ID stabil percakapan di `x-litellm-session-id`, atau teruskan `litellm_session_id` dengan SDK. LiteLLM meneruskannya
+sebagai `x-opencode-session` untuk `opencode_go/` dan untuk entri `openai/` atau `anthropic/` yang diarahkan ke Console. LiteLLM
+tidak mengarang ID sesi saat tidak ada yang diberikan.
+
+## Bifrost
+
+Bifrost menyertakan `opencode-zen` untuk Console Models dan `opencode-go` untuk Go. Timpa base URL default dengan
+`network_config.base_url`. Bifrost menambahkan `/v1/chat/completions`, `/v1/responses`, dan `/v1/models` ke nilainya, jadi
+berhentilah sebelum `/v1`.
+
+```json title="config.json"
+{
+  "providers": {
+    "opencode-zen": {
+      "keys": [{ "name": "console", "value": "env.OPENCODE_API_KEY", "models": ["*"], "weight": 1.0 }],
+      "network_config": { "base_url": "https://opencode.ai/inference/openai" }
+    },
+    "opencode-go": {
+      "keys": [{ "name": "go", "value": "env.OPENCODE_API_KEY", "models": ["*"], "weight": 1.0 }],
+      "network_config": { "base_url": "https://opencode.ai/inference/go/openai" }
+    }
+  }
+}
+```
+
+Bifrost v2.6.0 dan yang lebih baru menyelesaikan `x-opencode-session` untuk kedua penyedia dari header klien `x-opencode-session`,
+`x-bf-session-id`, atau header sesi harness, dan mengirim ID per permintaan saat tidak ada. Kirim header sesi yang stabil
+dari klien agar semua permintaan dalam satu percakapan berbagi satu ID sesi.
+
+## Portkey
+
+Buat konfigurasi Portkey dengan `provider` diatur ke `openai` dan `custom_host` diatur ke base URL kompatibel OpenAI Console.
+Sertakan `/v1` di `custom_host`; Portkey menambahkan `/chat/completions` atau `/responses`.
+
+```json title="portkey-console.json"
+{
+  "provider": "openai",
+  "api_key": "<OPENCODE_API_KEY>",
+  "custom_host": "https://opencode.ai/inference/openai/v1",
+  "forward_headers": ["x-opencode-session"]
+}
+```
+
+Untuk Go, gunakan base URL Go dan pertahankan `forward_headers` agar ID sesi klien mencapai Go.
+
+```json title="portkey-go.json"
+{
+  "provider": "openai",
+  "api_key": "<OPENCODE_API_KEY>",
+  "custom_host": "https://opencode.ai/inference/go/openai/v1",
+  "forward_headers": ["x-opencode-session"]
+}
+```
+
+Simpan setiap konfigurasi di Portkey dan teruskan ID-nya di `x-portkey-config`, atau lampirkan sebagai konfigurasi default pada kunci API
+Portkey. Pada rute Go, klien harus mengirim `x-opencode-session` atau Go menolak permintaannya.
+
+## Kong AI Gateway
+
+Gunakan plugin [AI Proxy](https://developer.konghq.com/plugins/ai-proxy/) dengan `provider` diatur ke `openai` dan
+`upstream_url` diatur ke endpoint Console lengkap. Kong menambahkan header `Authorization` menuju Console.
+
+```yaml title="kong.yaml"
+_format_version: "3.0"
+plugins:
+  - name: ai-proxy
+    config:
+      route_type: llm/v1/chat
+      auth:
+        header_name: Authorization
+        header_value: Bearer ${{ env "DECK_OPENCODE_API_KEY" }}
+      model:
+        provider: openai
+        name: glm-5.3
+        options:
+          upstream_url: https://opencode.ai/inference/openai/v1/chat/completions
+```
+
+Untuk Go, atur `upstream_url` ke `https://opencode.ai/inference/go/openai/v1/chat/completions`. Untuk Responses API, gunakan
+`route_type: llm/v1/responses` dan `https://opencode.ai/inference/openai/v1/responses` atau jalur `/inference/go`-nya di
+Kong 3.11 atau lebih baru.
+
+Klien harus mengirim `x-opencode-session` yang stabil pada rute Go agar Kong meneruskannya ke Console.

@@ -1,0 +1,145 @@
+---
+title: "Penyedia CLI"
+description: "Hubungkan akun penyedia dan kelola kredensial dari CLI dan TUI."
+---
+
+Hubungkan penyedia di TUI, lalu pilih salah satu modelnya:
+
+```text
+/connect
+/models
+```
+
+`/connect` menampilkan integrasi yang tersedia dari server dan proyek saat ini. Pilih penyedia, pilih metode
+autentikasi jika tersedia lebih dari satu, lalu ikuti petunjuknya.
+
+## TUI
+
+TUI mendukung kunci API, OAuth, dan perintah autentikasi penyedia. OAuth membuka URL otorisasi atau menampilkan
+kode untuk dimasukkan; tekan `o` untuk membuka URL dan `c` untuk menyalin detail otorisasi.
+
+```text
+/connect
+# Select OpenAI, then Codex device code (legacy).
+```
+
+Jalankan `/connect` lagi untuk menambahkan akun lain. Memilih penyedia yang sudah terhubung membuka daftar akunnya,
+tempat Anda dapat mengaktifkan, mengganti nama, atau menghapus akun tersimpan.
+
+## CLI
+
+Gunakan `auth login` untuk metode penyedia yang sama tanpa membuka TUI. Tanpa argumen penyedia, perintah membuka
+pemilih penyedia interaktif.
+
+```bash
+opencode auth login
+```
+
+Berikan ID atau nama integrasi untuk melewati pemilih pertama. Gunakan `--method key` untuk memilih entri kunci API
+secara eksplisit.
+
+```bash
+opencode auth login anthropic --method key
+```
+
+ID metode bergantung pada penyedia. Jalankan perintah tanpa `--method` untuk melihat metode yang tersedia saat
+penyedia memiliki lebih dari satu.
+
+```bash
+opencode auth login openai
+```
+
+Entri kunci API dan formulir penyedia memerlukan terminal interaktif. Metode OAuth yang meminta Anda menempelkan kode
+otorisasi juga memerlukannya.
+
+## Metode
+
+OpenCode menerima kredensial penyedia melalui empat metode integrasi:
+
+| Metode | Perilaku |
+| --- | --- |
+| Kunci API | Meminta rahasia dan menyimpannya sebagai akun penyedia. |
+| OAuth | Menyediakan URL browser, kode perangkat, atau prompt kode otorisasi, lalu menyimpan token dan menyegarkannya jika didukung. |
+| Perintah | Menjalankan perintah autentikasi yang disediakan penyedia dan menyimpan output standarnya sebagai kunci. |
+| Lingkungan | Membaca variabel yang didukung dari proses server tanpa menyimpannya. |
+
+Penyedia dapat menambahkan formulir ke metode kunci API dan OAuth untuk detail wajib seperti nama resource Azure atau
+domain GitHub Enterprise. CLI dan TUI merender formulir tersebut sebelum memulai autentikasi.
+
+## Lingkungan
+
+Atur variabel lingkungan yang didukung penyedia pada proses server yang menjalankan permintaan model. Untuk server
+privat sekali pakai, berikan variabel tersebut saat memulai mode standalone.
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-... opencode --standalone
+```
+
+Untuk server latar belakang bersama, tambahkan variabel ke lingkungan terkelolanya. Ini menghentikan layanan yang
+berjalan; perintah OpenCode berikutnya memulainya dengan nilai baru.
+
+```bash
+opencode service set env ANTHROPIC_API_KEY sk-ant-...
+opencode auth list
+```
+
+Koneksi lingkungan muncul di `auth list` dengan tipe `environment`. Ini bukan akun: `auth logout` tidak dapat
+menghapusnya, jadi hapus variabelnya untuk memutuskan koneksi. Akun tersimpan lebih diutamakan daripada koneksi
+lingkungan untuk integrasi yang sama.
+
+```bash
+opencode auth list
+opencode service unset env ANTHROPIC_API_KEY
+```
+
+Beberapa penyedia juga memakai rantai kredensial ambien bawaan mereka sebagai ganti variabel kunci API:
+
+- Amazon Bedrock mendukung rantai kredensial default AWS, termasuk profil, lingkungan kunci akses, identitas web,
+  dan kredensial kontainer. Ini juga mendukung `AWS_BEARER_TOKEN_BEDROCK`.
+- Google Vertex memakai Application Default Credentials dan proyek yang dapat diselesaikan. Contohnya, autentikasi
+  dengan `gcloud auth application-default login` lalu atur `GOOGLE_CLOUD_PROJECT`.
+- Azure menawarkan **Microsoft Entra ID (Azure CLI)** sebagai metode koneksi saat `az` terinstal. Jalankan `az login`
+  terlebih dahulu, lalu pilih metode itu di `/connect` atau `auth login azure`.
+- [Claude Agent](/providers#claude-agent) memakai login Claude Code Anda. Jalankan `claude auth login` terlebih dahulu,
+  lalu pilih Claude Agent di `/connect` atau jalankan `auth login claude-agent`.
+
+```bash
+gcloud auth application-default login
+GOOGLE_CLOUD_PROJECT=my-project opencode
+```
+
+Lihat [Penyedia](/providers) untuk penyiapan khusus penyedia dan sisi server.
+
+## Akun
+
+Setiap login kunci API, OAuth, atau perintah yang berhasil membuat akun tersimpan. Akun terbaru menjadi aktif; ganti
+akun aktif berdasarkan label atau ID kredensialnya.
+
+```bash
+opencode auth list
+opencode auth switch anthropic work
+```
+
+Hapus akun tersimpan dengan `auth logout`. Kedua perintah membuka pemilih jika argumennya dihilangkan. Tanpa terminal
+interaktif, berikan integrasi dan label atau ID kredensial akun.
+
+```bash
+opencode auth logout anthropic work
+```
+
+Di TUI, `/connect` menyediakan operasi tambah, aktifkan, ganti nama, dan hapus yang sama untuk akun tersimpan.
+
+## Penyimpanan
+
+Kunci API tersimpan dan token OAuth berada di basis data SQLite server. Untuk server lokal, cetak jalur basis datanya
+dengan:
+
+```bash
+opencode debug paths db
+```
+
+Jalur rilis yang biasa adalah `~/.local/share/opencode/opencode.db`; `XDG_DATA_HOME`, kanal rilis, dan `OPENCODE_DB`
+dapat mengubahnya. Jangan edit basis data untuk mengelola kredensial; gunakan `/connect` atau perintah `auth`.
+
+V2 mengimpor kredensial yang didukung dari `auth.json` lama di direktori data OpenCode selama migrasi basis datanya.
+Kredensial baru dan yang diperbarui disimpan di SQLite, bukan ditulis kembali ke berkas itu.

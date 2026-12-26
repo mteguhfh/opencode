@@ -1,0 +1,189 @@
+---
+title: "JavaScript"
+description: "Hubungkan aplikasi Anda ke server OpenCode dengan @opencode/client, klien TypeScript untuk API HTTP OpenCode."
+---
+
+`@opencode/client` adalah klien TypeScript untuk API HTTP
+OpenCode. Gunakan paket ini saat aplikasi Anda terhubung ke server OpenCode melalui
+jaringan. Tipe dan metode native-nya dibuat dari kontrak yang sama dengan
+[referensi API](/build/api). Tipe RPC plugin berasal dari definisi RPC yang diimpor.
+
+## Instal
+
+```sh
+bun add @opencode/client
+```
+
+## Buat klien
+
+Buat klien dengan URL server, lalu panggil metode yang dikelompokkan menurut sumber daya API:
+
+```ts
+import { OpenCode } from "@opencode/client"
+
+const client = OpenCode.make({
+  baseUrl: "http://localhost:4096",
+})
+
+const session = await client.session.create({
+  location: { directory: "/workspace" },
+})
+
+await client.session.prompt({
+  sessionID: session.id,
+  text: "Review the current changes",
+})
+```
+
+## Header dan permintaan
+
+Teruskan header autentikasi atau aplikasi default ke `OpenCode.make` dengan
+`headers`. Anda juga dapat memberikan implementasi `fetch` khusus. Setiap operasi
+menerima opsi permintaan sebagai argumen terakhir untuk `AbortSignal` atau
+header per permintaan. Langganan event adalah pengecualian: langganan hanya menerima
+pembatalan lokal pelanggan dan memakai header klien dasar.
+
+```ts
+const client = OpenCode.make({
+  baseUrl: "https://opencode.example.com",
+  headers: {
+    authorization: `Bearer ${process.env.OPENCODE_TOKEN}`,
+  },
+})
+
+await client.session.list(undefined, {
+  signal: AbortSignal.timeout(10_000),
+})
+```
+
+## Stream event
+
+Endpoint streaming mengembalikan iterable async:
+
+```ts
+for await (const event of client.event.subscribe()) {
+  console.log(event.type)
+}
+```
+
+Pelanggan event native dan RPC berbagi satu koneksi lazy per klien. Pembuatan klien,
+handle, dan iterable tidak membuka koneksi event; konsumsi yang memulainya.
+Memutus iterasi atau membatalkan pelanggan hanya mengakhiri iterator itu. Pelanggan
+terakhir yang pergi menutup koneksi. Sumber bersama menunggu pelanggan aktif
+menerima setiap event; konsumen sebaiknya melakukan buffer sebelum menjalankan pekerjaan lambat.
+
+Langganan hanya langsung (live-only), tanpa replay atau penyambungan ulang otomatis. Kegagalan
+sumber mengakhiri langganan saat ini; langganan lagi setelah pemulihan. Pelanggan native yang terlambat
+menerima penanda `server.connected` saat ini, bukan event bisnis sebelumnya.
+
+Teruskan `types` agar hanya menerima sebagian tipe event. Event bertipe agar sesuai, dan
+`server.connected` selalu diteruskan sehingga pelanggan yang difilter tetap tahu kapan harus sinkronisasi ulang.
+Penyaringan terjadi pada koneksi bersama, di dalam klien.
+
+```ts
+for await (const event of client.event.subscribe({ types: ["config.updated"] })) {
+  // event.type is "config.updated" | "server.connected"
+}
+```
+
+## RPC plugin
+
+Impor kontrak bersama plugin dan teruskan ke `client.rpc`:
+
+```ts
+import { OpenCode } from "@opencode/client"
+import { Acme } from "opencode-acme-plugin/rpc"
+
+const acme = client.rpc(Acme)
+const result = await acme.search(
+  { query: "hello" },
+  { location: { directory: "/workspace" }, signal: AbortSignal.timeout(10_000) },
+)
+
+const unsubscribe = acme.events.on("updated", (event) => {
+  console.log(event.type, event.location.directory, event.data.text)
+})
+```
+
+Argumen metode opsional kedua berisi `location`, `signal`, dan `headers`,
+terpisah dari input yang ditentukan plugin. Location yang dihilangkan mengikuti default
+permintaan native: header location dasar, lalu direktori kerja server. Tidak ada location
+yang dipilih saat membuat subklien.
+
+Metode menyimpulkan argumen dan hasil dari definisi. Penguraian skema menjadi tanggung jawab
+batas kontrak; pemanggil mengirim representasi input yang diterima, sedangkan
+handler menerima nilai yang sudah diurai. Klien Promise menerima definisi Standard Schema atau
+JSON Schema biasa dan tidak
+menjalankan parser skema secara lokal: server mengembalikan output yang sudah diurai dan ditransformasi.
+Definisi Effect Schema memerlukan klien Effect.
+
+Error metode yang dideklarasikan ditolak seperti error dari endpoint klien Promise lainnya,
+dan error yang ditangkap tetap tanpa tipe. Pembungkus error RPC HTTP generik dihapus oleh
+subklien bertipe. Kegagalan framework `rpc.*` yang dicadangkan tetap menjadi kegagalan RPC biasa,
+sedangkan error autentikasi, transport, dan protokol yang tidak terkait mempertahankan
+representasi klien normalnya.
+
+Langganan RPC memakai nama lokal dan menerima event RPC tersebut dari semua
+location. Periksa `event.location` yang wajib untuk memfilternya. `events.subscribe`
+cocok dengan API iterable async native:
+
+```ts
+for await (const event of acme.events.subscribe("updated")) {
+  console.log(event.data.text)
+}
+```
+
+`events.on` adalah pembungkus praktis atas sumber yang sama. Metode ini mengembalikan
+fungsi unsubscribe; callback async ditunggu secara berurutan. Kegagalan callback atau sumber dicatat
+dan mengakhiri listener tersebut. Langganan native dan bertipe menerima amplop
+`rpc.<rpcID>.<event>` normal yang sama dengan data event objek langsung. Langganan langsung
+tidak memutar ulang event yang terlewat.
+
+Plugin server harus dikonfigurasi dan mengimplementasikan RPC; mengimpor
+definisi tidak mendaftarkannya. Lihat [RPC plugin](/build/plugins/rpc) untuk
+API definisi dan registrasi. Klien HTTP apa pun juga dapat memanggil rute generik
+`POST /api/rpc/{rpcID}/{method}` dengan `{ "input": ... }` dan menerima
+`{ "output": ... }`. Field input/output yang dihilangkan menunjukkan tidak ada nilai.
+
+## Layanan latar belakang lokal
+
+Entrypoint klien utama kompatibel dengan browser dan tidak menyertakan
+manajemen proses lokal. Di aplikasi Node, impor API layanan Promise native
+dari `@opencode/client/service`.
+
+- `Service.discover()` mengembalikan endpoint terdaftar yang sehat tanpa memulai
+  proses.
+- `Service.ensure()` mengembalikan layanan yang kompatibel, dan memulainya bila perlu.
+- `Service.stop()` menghentikan instans layanan terdaftar yang persis sama.
+- `Service.headers(endpoint)` membuat header autentikasi untuk klien.
+
+```ts
+import { OpenCode } from "@opencode/client"
+import { Service } from "@opencode/client/service"
+
+const endpoint = await Service.ensure()
+const client = OpenCode.make({
+  baseUrl: endpoint.url,
+  headers: Service.headers(endpoint),
+})
+
+const info = await client.server.info()
+```
+
+`Service.ensure()` menerima berkas registrasi, versi, perintah layanan,
+dan callback `onStart` yang semuanya opsional. `version` menerima nilai persis atau
+predikat kompatibilitas:
+
+```ts
+const endpoint = await Service.ensure({
+  file: "/var/run/opencode/service.json",
+  version: (version) => version.startsWith("2."),
+  command: ["opencode", "serve", "--service"],
+  onStart(reason, previousVersion) {
+    console.log(reason, previousVersion)
+  },
+})
+```
+
+Hilangkan opsi ini untuk memakai jalur registrasi standar dan
+perintah `opencode serve --service`.

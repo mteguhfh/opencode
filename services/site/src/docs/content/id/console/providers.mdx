@@ -1,0 +1,210 @@
+---
+title: "Penyedia Console"
+description: "Hubungkan akun penyedia model Anda sendiri ke ruang kerja OpenCode Console dan pilih model yang dapat dipakai anggota."
+---
+
+Hubungkan akun penyedia yang sudah Anda bayar, seperti Anthropic, OpenAI, atau AWS Bedrock, dan bagikan modelnya
+dengan semua orang di ruang kerja. Console menyimpan kredensial dan melayani setiap penyedia melalui gateway-nya, sehingga anggota
+memakai model tanpa pernah melihat kunci penyedia. Gateway yang sama tersedia untuk alat Anda sendiri melalui
+[API Penyedia](/console/api/providers).
+
+Pemilik dan admin mengelola kunci penyedia mereka sendiri di bawah **API › BYOK**. Anggota mendapatkan model yang diaktifkan di OpenCode setelah
+menjalankan `/connect`.
+
+## Menghubungkan penyedia
+
+1. Buka **API › BYOK** dan klik **Connect provider**.
+2. Klik **Add** di samping penyedia dan masukkan kunci API-nya.
+3. Opsional, klik **Test provider**, lalu klik **Save**.
+
+Katalog mencakup Anthropic, OpenAI, Google, xAI, DeepSeek, Mistral, Groq, OpenRouter, dan banyak lagi. Penyedia katalog
+hadir dengan modelnya yang sudah dikonfigurasi.
+
+### Penyedia cloud
+
+Penyedia cloud memerlukan beberapa detail tambahan.
+
+| Penyedia              | Detail                                |
+| --------------------- | ------------------------------------- |
+| Azure                 | Nama resource dan kunci API           |
+| AWS Bedrock           | Region dan kunci API                  |
+| Google Vertex AI      | Region dan JSON akun layanan          |
+| Cloudflare AI Gateway | ID akun, ID gateway, dan token API    |
+| Databricks            | URL ruang kerja dan token             |
+
+### Penyedia kustom
+
+Klik **Custom provider** untuk menghubungkan endpoint lain, lalu tambahkan modelnya dengan **Add model**.
+
+| Field      | Deskripsi                                                                       |
+| ---------- | ------------------------------------------------------------------------------- |
+| Base URL   | Ke mana Console meneruskan permintaan, misalnya `https://api.deepseek.com/v1`.   |
+| Format     | Chat Completions, Responses API, Anthropic Compatible, atau Google Generative AI. |
+| Auth mode  | Bearer, API key header, atau Custom header.                                     |
+| Credential | Kunci yang dikirim Console ke penyedia.                                        |
+
+## Memilih model
+
+Buka penyedia untuk melihat modelnya. Hanya model yang diaktifkan yang tersedia untuk anggota.
+
+- Gunakan toggle **Enabled** untuk menyalakan atau mematikan model.
+- Nyalakan **New models** untuk mengaktifkan model yang ditambahkan penyedia di masa mendatang.
+
+## Mengedit model
+
+Klik model untuk mengeditnya. Perubahan disimpan saat Anda meninggalkan field.
+
+| Bagian        | Yang dapat Anda ubah                                            |
+| ------------- | --------------------------------------------------------------- |
+| General       | Nama tampilan, ID API, dukungan alat, jenis input dan output    |
+| Variants      | Varian dengan header atau body sendiri                          |
+| Configuration | Varian default, header dan body permintaan, batas token         |
+| Cost Tiers    | Harga input, output, cache read, dan cache write per 1 juta token |
+
+### Harga kustom
+
+Model katalog dimulai dengan harga daftar penyedia. Jika Anda memiliki harga yang dinegosiasikan, misalnya diskon pada kontrak
+OpenAI Anda, timpa harga di bawah **Cost Tiers** agar laporan penggunaan dan [anggaran](/console/budgets) cocok dengan yang
+benar-benar Anda bayar.
+
+| Field            | Harga daftar | Harga Anda |
+| ---------------- | ------------ | ---------- |
+| Input price      | $2.50        | $2.00      |
+| Output price     | $15.00       | $12.00     |
+| Cache read price | $0.25        | $0.20      |
+
+Harga yang Anda ubah disorot di halaman penyedia. Gunakan **Restore default value** pada field, atau **⋯ › Restore...**
+pada model, untuk kembali ke harga daftar.
+
+Tambahkan tingkat **Context** saat model menagih lebih banyak di atas ukuran konteks tertentu, misalnya untuk prompt di atas 200K token.
+
+### Model kustom
+
+Klik **Add model** untuk menambahkan model yang tidak disertakan katalog, beserta **Display name** dan **Model ID**-nya. Gunakan
+**⋯ › Duplicate...** pada model yang ada untuk memulai dari pengaturannya.
+
+## Model OpenCode
+
+Gunakan **API › Models** untuk mengelola [model OpenCode](/console/models) gratis dan bayar sesuai pemakaian.
+
+- Nyalakan atau matikan model satu per satu.
+- Matikan **Free models** untuk memblokir model gratis bagi ruang kerja.
+- Nyalakan **New models** untuk mengaktifkan model Console baru secara otomatis.
+
+Untuk model yang disertakan dalam [Go](/console/go), buka **Go subscription**.
+
+## Penggunaan di OpenCode
+
+Anggota menjalankan `/connect` dan memilih ruang kerja. Setiap penyedia yang diaktifkan muncul sebagai nama ruang kerja diikuti nama
+penyedia, dan `/models` mencantumkan model yang diaktifkan.
+
+```text
+Acme Inc. / Anthropic
+```
+
+Untuk membatasi OpenCode ke penyedia ruang kerja Anda, buka **API › Models** dan atur **External providers in OpenCode**
+ke **Only team providers** (**Only your providers** di ruang kerja tunggal).
+
+## Kirim identitas
+
+Saat penyedia adalah gateway yang Anda jalankan, nyalakan **Send identity** di halamannya. Console lalu menambahkan header `x-opencode-actor`
+ke setiap permintaan model yang dikirim ke sana. Header menyebut anggota atau akun layanan di balik permintaan, sehingga
+gateway Anda dapat mencatat atau membatasi permintaan berdasarkan pengirim.
+
+```text
+x-opencode-actor: eyJhbGciOiJFUzI1NiIsInR5cCI6Im9wZW5jb2RlLWFjdG9yK2p3dCIsImtpZCI6Ii4uLiJ9...
+```
+
+- Ini mati secara bawaan, dan mengubah base URL mematikannya.
+- Penyedia yang masih memakai API vendornya sendiri, seperti `https://api.openai.com/v1`, tidak menampilkan pengaturan ini, karena
+  vendor mengabaikan header tersebut.
+- Console menghapus header `x-opencode-*` apa pun yang dikirim klien, jadi satu-satunya `x-opencode-actor` yang diterima gateway Anda adalah yang
+  ditandatangani Console.
+- **Test provider** dan pencantuman model memanggil `GET <base URL>/models` hanya dengan kredensial, jadi jangan mewajibkan
+  header pada rute itu.
+
+### Token
+
+Header ini adalah JWT yang ditandatangani Console untuk setiap permintaan.
+
+| Field        | Nilai                                            |
+| ------------ | ------------------------------------------------ |
+| `alg`        | `ES256`                                          |
+| `typ`        | `opencode-actor+jwt`                             |
+| `iss`        | `https://opencode.ai/inference`                  |
+| `aud`        | Base URL penyedia tanpa garis miring di akhir    |
+| `iat`, `exp` | `exp` adalah 120 detik setelah `iat`             |
+
+| Claim                | Nilai                                                                  |
+| -------------------- | ---------------------------------------------------------------------- |
+| `sub`                | `user_id` untuk anggota, `service_account_id` untuk lainnya            |
+| `workspace_id`       | Ruang kerja tempat permintaan dijalankan                               |
+| `user_id`, `email`   | Anggota, saat anggota mengirim permintaan                              |
+| `service_account_id` | Akun layanan, saat akun layanan mengirimnya (termasuk agen)            |
+| `session_id`         | ID sesi klien, saat klien mengirimnya                                  |
+| `request_id`         | ID yang dikembalikan ke klien di header respons `x-opencode-log-id`    |
+
+Permintaan anggota membawa payload seperti ini:
+
+```json
+{
+  "iss": "https://opencode.ai/inference",
+  "aud": "https://llm.example.com/v1",
+  "sub": "user_...",
+  "workspace_id": "org_...",
+  "user_id": "user_...",
+  "email": "ada@example.com",
+  "session_id": "ses_...",
+  "request_id": "019a6e8f-24a0-7b12-9c3d-4e5f6a7b8c9d",
+  "iat": 1794500000,
+  "exp": 1794500120
+}
+```
+
+### Verifikasi token
+
+Console menerbitkan kunci publiknya di `https://opencode.ai/inference/.well-known/jwks.json`, dilayani dengan
+`Cache-Control: public, max-age=300`. Periksa tanda tangan, penerbit, audiens, tipe, dan usia, lalu ruang kerja. Contoh ini memakai
+[jose](https://github.com/panva/jose).
+
+```ts
+import { createRemoteJWKSet, jwtVerify } from "jose"
+
+const keys = createRemoteJWKSet(new URL("https://opencode.ai/inference/.well-known/jwks.json"))
+
+export async function sender(request: Request) {
+  const token = request.headers.get("x-opencode-actor")
+  if (!token) throw new Error("Missing x-opencode-actor")
+  const { payload } = await jwtVerify(token, keys, {
+    issuer: "https://opencode.ai/inference",
+    audience: "https://llm.example.com/v1",
+    algorithms: ["ES256"],
+    typ: "opencode-actor+jwt",
+    maxTokenAge: "120s",
+    clockTolerance: "5s",
+  })
+  if (payload.workspace_id !== "org_...") throw new Error("Another workspace")
+  return payload
+}
+```
+
+Atur `audience` ke base URL penyedia seperti yang disimpan di Console, tanpa garis miring di akhir, dan ganti `org_...` dengan
+ID ruang kerja dari URL Console Anda. Console menerbitkan kunci penandatangan baru sebelum menandatangani dengannya, sehingga verifier yang
+mencari kunci berdasarkan `kid`, seperti `createRemoteJWKSet`, tetap berfungsi selama rotasi.
+
+## Menonaktifkan atau menghapus
+
+Buka **API › BYOK** dan pilih penyedia.
+
+- Untuk menyembunyikan modelnya tetapi mempertahankan pengaturannya, matikan **Enabled** dan konfirmasi dengan **Disable**.
+- Untuk menghapus penyedia dan modelnya, pilih **⋯ › Remove…** dan konfirmasi dengan **Remove**.
+
+Untuk merotasi kunci, klik **Replace** di samping kredensial dan masukkan kunci baru. Anda dapat mengklik **Test provider**
+sebelum mengonfirmasi dengan **Replace**.
+
+## Penagihan
+
+Penyedia menagih Anda untuk token; Console tidak menagih kredit untuknya. Console tetap mencatat setiap permintaan dan
+biayanya menggunakan harga model, jadi laporan penggunaan dan [anggaran](/console/budgets) menyertakannya.
+
+Untuk memanggil penyedia dari alat Anda sendiri alih-alih OpenCode, gunakan [API Penyedia](/console/api/providers).

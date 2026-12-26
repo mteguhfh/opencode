@@ -1,0 +1,262 @@
+---
+title: "RPC Plugin"
+description: "Ekspos metode dan event kustom sebuah plugin ke plugin lain dan klien."
+---
+
+Plugin dapat mengekspos metode dan event kustom yang berjalan di server dan dapat
+dipanggil oleh plugin lain atau klien.
+
+## Mendefinisikan
+
+Gunakan `Rpc.define` untuk mencantumkan metode, error, dan event RPC.
+
+```ts title="src/rpc.ts"
+import { Rpc } from "@opencode/plugin/rpc"
+
+export const Acme = Rpc.define({
+  id: "acme",
+  methods: {
+    search: {
+      input: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: { text: { type: "string" } },
+        required: ["text"],
+        additionalProperties: false,
+      },
+      errors: {
+        not_found: {
+          type: "object",
+          properties: { query: { type: "string" } },
+          required: ["query"],
+          additionalProperties: false,
+        },
+      },
+    },
+  },
+  events: {
+    updated: {
+      schema: {
+        type: "object",
+        properties: {
+          itemID: { type: "string" },
+          text: { type: "string" },
+        },
+        required: ["itemID", "text"],
+        additionalProperties: false,
+      },
+    },
+  },
+})
+```
+
+### Validasi
+
+Definisi RPC menjelaskan bentuk input dan output metode, event, dan error.
+Definisi ini mendukung dua format skema:
+
+- JSON Schema, sederhana dan tidak memerlukan dependensi.
+- Validator apa pun yang sesuai Standard Schema
+  - Zod
+  - Valibot
+  - ArkType
+
+### Input dan output
+
+Setiap metode memerlukan skema `input` untuk argumennya dan skema `output` untuk
+nilai kembaliannya. Saat metode tidak menerima atau mengembalikan apa pun, gunakan skema
+objek kosong, panggil dengan `{}` dan kembalikan `{}`:
+
+```ts
+refresh: {
+  input: { type: "object", additionalProperties: false },
+  output: { type: "object", additionalProperties: false },
+}
+```
+
+Metode yang mengembalikan `undefined` gagal dengan `rpc.invalid_output`.
+
+```ts
+search: {
+  input: {
+    type: "object",
+    properties: { query: { type: "string" } },
+    required: ["query"],
+  },
+  output: {
+    type: "object",
+    properties: { text: { type: "string" } },
+    required: ["text"],
+  },
+}
+```
+
+Nilai JSON Schema bertipe `unknown` di TypeScript, jadi persempit sebelum digunakan.
+Standard Schema menyimpulkan tipe input dan output.
+
+### Error
+
+Tambahkan peta `errors` ke metode untuk kegagalan yang diharapkan. Setiap kunci menjadi
+`type` error, dan skemanya menentukan `data` error.
+
+```ts
+errors: {
+  not_found: {
+    type: "object",
+    properties: { query: { type: "string" } },
+    required: ["query"],
+    additionalProperties: false,
+  },
+}
+```
+
+Nama error yang diawali `rpc.` dicadangkan oleh OpenCode.
+
+### Event
+
+Tambahkan event ke peta `events` tingkat atas. Setiap event memiliki skema untuk data
+yang dikirim ke pelanggan. Peta ini wajib; gunakan `events: {}` saat RPC tidak memiliki
+event.
+
+Data event harus berupa objek. Gunakan skema objek kosong saat tidak ada data:
+
+```ts
+events: {
+  refreshed: {
+    schema: { type: "object", additionalProperties: false },
+  },
+}
+```
+
+Skalar, array, `null`, dan `undefined` bukan data event yang valid.
+
+## Mengimplementasikan
+
+Daftarkan implementasi di dalam `setup`:
+
+```ts title="src/index.ts"
+import { Plugin } from "@opencode/plugin"
+import { Acme } from "./rpc.js"
+
+export default Plugin.define({
+  id: "acme-plugin",
+  async setup(ctx) {
+    const registration = await ctx.rpc.register(Acme, {
+      search: async (input, context) => {
+        const { query } = input as { query: string }
+        const text = await findText(query, { signal: context.signal })
+        if (!text) return context.error("not_found", "Result not found", { query })
+        return { text }
+      },
+    })
+
+    const acme = ctx.rpc(Acme)
+    const result = await acme.search({ query: "hello" })
+
+    await registration.events.emit("updated", { itemID: "item-1", text: "ready" })
+  },
+})
+```
+
+Setelah mendaftarkan RPC, plugin yang sama dapat memanggilnya melalui `ctx.rpc(Acme)`.
+
+Argumen kedua mencakup `signal` untuk pembatalan dan `context.error(...)` untuk
+error yang dideklarasikan. Anda dapat mengembalikan atau melempar error tersebut.
+
+Satu plugin dapat mendaftarkan lebih dari satu RPC. Membuang registrasi akan menghapusnya.
+
+## Memanggil
+
+Setelah RPC terdaftar, RPC dapat dipanggil melalui HTTP atau dari plugin lain.
+
+### HTTP
+
+Buat klien OpenCode, lalu gunakan `client.rpc` untuk membuat subklien bagi
+RPC:
+
+```ts
+import { OpenCode } from "@opencode/client"
+import { Acme } from "opencode-acme-plugin/rpc"
+
+const client = OpenCode.make({
+  baseUrl: "http://localhost:4096",
+})
+
+const acme = client.rpc(Acme)
+const result = await acme.search({ query: "hello" })
+```
+
+### Plugin
+
+Plugin sudah memiliki klien OpenCode. Misalnya, plugin TUI dapat membuat
+subklien RPC yang sama dari `context.client`:
+
+```ts title="src/tui.ts"
+import { Plugin } from "@opencode/plugin/tui"
+import { Acme } from "opencode-acme-plugin/rpc"
+
+export default Plugin.define({
+  id: "acme-tui",
+  async setup(context) {
+    const acme = context.client.rpc(Acme)
+    const result = await acme.search({ query: "hello" })
+    console.log(result)
+  },
+})
+```
+
+[Plugin GUI](/build/plugins/gui) memanggil RPC berdasarkan id-nya melalui layanan `Server`. Panggilan ini memerlukan
+kapabilitas `server-rpc`, atau `server-write` yang mencakupnya.
+
+```js title="gui/init.js"
+const plugin = require("@opencode/plugin")
+
+module.exports = plugin.defineWindow((ctx) => {
+  const Server = ctx.GetService("Server")
+
+  ctx.AddCommand({
+    id: "search",
+    title: "Search Acme",
+    run: async () => {
+      const res = await Server.RpcAsync("acme", "search", { query: "hello" })
+      if (res.ok) console.log(res.json)
+    },
+  })
+})
+```
+
+### Berlangganan
+
+Gunakan `events.on` untuk callback dan berhenti berlangganan saat listener tidak lagi
+diperlukan:
+
+```ts
+const unsubscribe = acme.events.on("updated", (event) => {
+  console.log(event.type, event.location.directory, event.data.text)
+})
+
+unsubscribe()
+```
+
+Untuk iterable asinkron, gunakan `events.subscribe("updated")`:
+
+```ts
+for await (const event of acme.events.subscribe("updated")) {
+  console.log(event.data.text)
+}
+```
+
+Langganan event hanya bersifat langsung, sehingga pelanggan yang terputus akan melewatkan event.
+
+- Berlangganan dengan nama lokal, seperti `updated`.
+- Tipe yang diterima diberi prefiks, seperti `rpc.acme.updated`.
+- Setiap event menyertakan `data` dan `location`.
+- Unload plugin menutup langganannya.
+
+Klien eksternal menerima event dari setiap lokasi, jadi periksa `event.location`
+saat diperlukan. Plugin server tetap perlu dikonfigurasi dan berjalan.

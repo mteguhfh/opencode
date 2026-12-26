@@ -1,0 +1,104 @@
+---
+title: "Penagihan"
+description: "Tambahkan kredit, siapkan isi ulang otomatis, kelola metode pembayaran, dan unduh faktur di OpenCode Console."
+---
+
+Console gratis untuk ukuran tim berapa pun, tanpa biaya kursi. Anda hanya membayar penggunaan, dari kredit prabayar yang
+mencakup seluruh ruang kerja. Pemilik dan admin dapat membuka **Billing** dari sidebar.
+
+Penggunaan melalui [penyedia Anda sendiri](/console/providers) ditagih oleh penyedia, bukan oleh Console.
+
+## Tambahkan metode pembayaran
+
+1. Buka **Billing**.
+2. Di bawah **Payment methods**, klik **Add**.
+3. Pilih metode dan selesaikan pengaturan Stripe.
+
+Metode pembayaran yang didukung:
+
+- Card
+- Link
+- Alipay
+- UPI
+- WeChat Pay
+
+Gunakan **⋯ › Make default** untuk memilih metode untuk tagihan otomatis. Menghapus metode dapat menghentikan isi ulang otomatis dan
+perpanjangan Go yang memakainya.
+
+## Tambahkan kredit
+
+1. Buka **Billing** dan temukan **Top up balance**.
+2. Masukkan jumlah dan pilih metode pembayaran.
+3. Klik **Top up** dan konfirmasi jika diminta.
+
+Biaya proses 4.6% + $0.31 ditambahkan di atasnya, jadi pembelian $50 berbiaya $52.61 dan $50 penuh ditambahkan ke
+saldo.
+
+## Isi ulang otomatis
+
+**Auto top-up** membeli kredit saat saldo Anda rendah.
+
+1. Buka **Billing** dan aktifkan **Auto top-up**.
+2. Setel saldo yang memicu tagihan dan jumlah yang ditambahkan.
+3. Tinjau jumlahnya dan simpan perubahan Anda.
+
+Console menagih metode pembayaran bawaan, termasuk biaya proses. Jika tagihan gagal, isi ulang otomatis
+berhenti sampai Anda menyiapkannya lagi.
+
+## Periksa saldo Anda
+
+Pemilik dan admin dapat memeriksa saldo ruang kerja di **Billing › Balance**. Untuk memeriksa pengeluaran Anda sendiri,
+buka **Usage › My usage** atau **Usage** jika tampil sendiri.
+
+## Saat kredit habis
+
+Permintaan berbayar gagal dengan HTTP `402` begitu saldo mencapai nol. Saldo tidak pernah negatif.
+
+```text
+Upstream request failed: Insufficient account funds
+```
+
+## Faktur
+
+Buka **Billing › Invoices** untuk melihat status setiap pembayaran dan **Download invoice** atau **View receipt**.
+Untuk memperbarui nama, alamat, atau NPWP pada faktur mendatang, buka **Billing › Company details**.
+
+| Entri            | Dibuat oleh                               |
+| ---------------- | ---------------------------------------- |
+| Balance top-up   | Menambahkan kredit                           |
+| Automatic top-up | Isi ulang otomatis                            |
+| Go subscription  | Berlangganan Go, Go Plus, atau Go Teams  |
+| Go gift          | Mengirim hadiah Go                     |
+| Go renewal       | Memperpanjang Go, Go Plus, atau Go Teams        |
+| Go Plus upgrade  | Meningkatkan Go ke Go Plus                  |
+| Go Teams upgrade | Meningkatkan Go atau Go Plus ke Go Teams      |
+| Go Teams member  | Anggota yang bergabung ke ruang kerja di Go Teams |
+| Monthly Usage    | Penagihan berfaktur                         |
+
+## Formulir pajak
+
+Pelanggan AS dapat mengunduh [W-9 Anomaly Innovations Inc.](/assets/anomaly-w9.pdf).
+
+## Penagihan berfaktur
+
+Ruang kerja dengan perjanjian kredit dapat ditagih setiap bulan alih-alih membeli kredit. Hubungi dukungan untuk menyiapkannya.
+
+- Penggunaan menarik dari batas kredit alih-alih saldo prabayar.
+- Faktur setiap bulan diterbitkan pada tanggal 1 (UTC) dan jatuh tempo 14 hari kemudian.
+- Faktur terbuka memiliki tombol **Pay now**.
+- Permintaan gagal dengan HTTP `402` saat batas kredit tercapai atau faktur lewat jatuh tempo.
+
+## Go
+
+Langganan [OpenCode Go](/console/go) memakai metode pembayaran yang sama dan muncul di daftar faktur yang sama. Anda juga dapat
+[membayar Go dengan saldo Anda](/console/go#pay-with-credit). Aktifkan **Use balance** di halaman **Go subscription** untuk membayar
+dari saldo Anda setelah batas Go tercapai.
+
+### Hadiahkan Go
+
+Anda dapat mengirimkan 1, 3, 6, atau 12 bulan Go kepada seseorang sebagai hadiah sekali beri dari halaman **Go subscription** atau **Billing › Gifts**. Hadiah
+dibayar sekali di Checkout, bukan dari saldo ruang kerja, dan muncul di daftar faktur sebagai **Go gift**.
+
+Kelola hadiah terkirim di **Billing › Gifts** (kirim ulang email, batalkan hadiah yang belum diklaim, atau tarik kembali dalam 14 hari di
+yurisdiksi tertentu). Lihat [Gift Go](/console/go#gift-go) untuk harga dan cara mengklaim.
+

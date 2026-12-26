@@ -1,0 +1,69 @@
+---
+title: "Anggota"
+description: "Undang orang ke ruang kerja OpenCode Console, kelola peran mereka, dan hapus mereka."
+---
+
+Pemilik dan admin mengelola orang di **Team › Members**. Jika Anda satu-satunya anggota, buka **Members** langsung
+di bilah samping.
+
+## Mengundang anggota
+
+1. Di **Members**, klik **Invite**.
+2. Tambahkan satu atau beberapa alamat email. Pisahkan dengan spasi, koma, atau titik koma, atau tempel daftar.
+3. Pilih **Member** atau **Admin** di bawah **Role**. Untuk undangan pertama Anda, tinjau nama tim dan batas belanja.
+4. Klik tombol undang. Contohnya, dengan dua alamat tombol bertuliskan **Invite 2 people**.
+
+Setiap orang menerima email berjudul **Join Acme Inc. on OpenCode** dengan tombol **Join workspace**.
+
+Undangan kedaluwarsa setelah 7 hari. Untuk menjadikan seseorang pemilik, [ubah peran mereka](#change-a-role) setelah mereka bergabung.
+
+<Callout>
+  Di Go dan Go Plus, orang yang Anda undang memakai model gratis atau saldo ruang kerja. Untuk memberi setiap orang batas Go sendiri,
+  tingkatkan ke [Go Teams](/console/go#how-it-works).
+</Callout>
+
+Anggota juga dapat bergabung otomatis:
+
+- [SSO](/console/sso#automatic-membership) menambahkan orang di domain email terverifikasi Anda saat mereka pertama kali masuk.
+- [Sinkronisasi direktori](/console/scim) menambahkan dan menghapus orang sesuai penugasan Anda di penyedia identitas.
+
+## Menerima undangan
+
+Penerima undangan harus masuk dengan alamat email tempat undangan dikirim. Ada dua cara menerima:
+
+- Klik **Join workspace** di email undangan, lalu masuk atau buat akun.
+- Masuk ke Console, buka menu ruang kerja, dan klik **Join** di bawah **Pending invitations**.
+
+Jika mereka masuk dengan akun lain, Console meminta mereka untuk **Sign out and continue** dengan email yang diundang.
+
+## Mengelola undangan tertunda
+
+Cari **Pending** di **Members**. Undangan yang kedaluwarsa dan dicabut tercantum terpisah.
+
+| Tindakan | Cara                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------ |
+| Kirim ulang | **⋯ › Resend invitation**. Mengirim tautan baru yang berlaku 7 hari; tautan lama berhenti berfungsi. |
+| Cabut | **⋯ › Remove**. Tautan langsung berhenti berfungsi.                                       |
+
+## Mengubah peran
+
+Buka menu peran di baris anggota dan pilih **Member**, **Admin**, atau **Owner**.
+
+Anda hanya dapat memberikan peran hingga setara peran Anda sendiri, dan ruang kerja selalu memiliki setidaknya satu pemilik. Lihat
+[Peran](/console/workspaces#roles).
+
+## Menghapus anggota
+
+1. Klik **⋯ › Remove…** di baris anggota.
+2. Konfirmasi dengan **Remove member**.
+
+Akses dicabut segera, dan Anda dapat mengundang mereka lagi nanti. Penggunaan lampau mereka tetap ada di laporan ruang kerja.
+
+Menghapus anggota mencabut kunci API pribadi mereka di ruang kerja. Kunci akun layanan yang mereka buat tetap ada kecuali Anda
+memilih untuk mencabutnya saat menghapus anggota; akun layanan itu sendiri dan kunci yang dibuat orang lain tetap berfungsi.
+Lihat [Pencabutan](/console/api#revocation).
+
+## Detail anggota
+
+Klik anggota untuk melihat penggunaan, permintaan terbaru, kunci API, dan aturan mereka. Dari sini Anda dapat menetapkan
+[batas belanja](/console/budgets#member-budgets) mereka atau klik **Export usage** untuk mengunduh CSV.

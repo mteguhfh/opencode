@@ -1,0 +1,56 @@
+---
+title: "Rust"
+description: "Panggil model dari Rust dengan opencode-ai, port Rust dari @opencode/ai."
+---
+
+`opencode-ai` adalah port Rust dari `@opencode/ai`, dengan penyedia yang sama. Panggilannya
+asinkron, jadi jalankan di runtime seperti Tokio. Ini memerlukan Rust 1.88 atau
+lebih baru.
+
+```sh
+cargo add opencode-ai
+```
+
+## Hasilkan teks
+
+`OpenAi::from_env()` membaca `OPENAI_API_KEY`. Buat `Client` dan teruskan
+permintaan ke `client.text`:
+
+```rust example="basics_text.rs#docs"
+use opencode_ai::providers::openai::OpenAi;
+use opencode_ai::{Client, Request, Result};
+
+let client = Client::default_http();
+let model = OpenAi::from_env().model("gpt-4.1-mini");
+let answer = client
+    .text(Request::prompt(
+        model,
+        "Name the largest planet in one word.",
+    ))
+    .await?;
+println!("{answer}");
+```
+
+## Streaming teks
+
+`client.stream` mengembalikan respons sebagai event. Teks tiba dalam
+event `StreamEvent::TextDelta`:
+
+```rust example="basics_stream.rs#docs"
+use opencode_ai::providers::openai::OpenAi;
+use opencode_ai::{Client, Request, Result, StreamEvent};
+
+let client = Client::default_http();
+let model = OpenAi::from_env().model("gpt-4.1-mini");
+let mut stream = client
+    .stream(Request::prompt(model, "Count from 1 to 5."))
+    .await?;
+
+while let Some(event) = stream.next().await {
+    if let StreamEvent::TextDelta(delta) = event? {
+        print!("{}", delta.text);
+    }
+}
+```
+
+Lihat [docs.rs](https://docs.rs/opencode-ai) untuk alat, media, dan API lengkap.

@@ -1,0 +1,89 @@
+---
+title: "Claude Code"
+description: "Gunakan model Console dan Go dari Claude Code."
+---
+
+Claude Code berbicara dalam Anthropic Messages API. Arahkan ke Console dengan dua variabel lingkungan dan gunakan model berbayar atau model Go
+apa pun, termasuk GPT, Gemini, dan model terbuka. Console menerjemahkan permintaan untuk model yang tidak menerima Anthropic
+Messages.
+
+<Callout>
+  [Console CLI](/console/harnesses#console-cli) menyiapkan Claude Code dengan satu perintah, termasuk kebijakan ruang kerja,
+  server MCP, keahlian, dan instruksi. Jalankan `npx @opencode/console setup claude-code`, tambahkan `--go` di ruang kerja Go
+  agar setiap alias tetap di Go. Langkah di bawah ini menyiapkannya secara manual.
+</Callout>
+
+```bash
+export ANTHROPIC_BASE_URL="https://opencode.ai/inference/anthropic"
+export ANTHROPIC_AUTH_TOKEN="oc_sk_..."
+claude --model claude-sonnet-5-5
+```
+
+Ganti `oc_sk_...` dengan [kunci API pribadi](/console/harnesses#get-an-api-key).
+
+## Konfigurasi
+
+Setel variabel di `~/.claude/settings.json` untuk memakai Console di setiap sesi. Petakan alias `opus`, `sonnet`, dan `haiku`
+ke model Console agar `/model` dan tugas latar belakang memakainya.
+
+```json title="~/.claude/settings.json"
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://opencode.ai/inference/anthropic",
+    "ANTHROPIC_AUTH_TOKEN": "oc_sk_...",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-5-5"
+  }
+}
+```
+
+Claude Code menambahkan `/v1/messages` ke base URL, jadi jangan sertakan jalur itu. Jalankan `/status` untuk
+memastikan base URL dan token aktif.
+
+<Callout>
+  Gunakan `ANTHROPIC_AUTH_TOKEN`, bukan `ANTHROPIC_API_KEY`. Jika Anda masuk ke akun Claude, jalankan `/logout` terlebih dahulu agar
+  Claude Code tidak mengirim login tersebut ke Console.
+</Callout>
+
+## Go
+
+Gunakan base URL Go dan kunci dari ruang kerja dengan langganan [Go](/console/go), dan pertahankan setiap alias pada
+[model Go](/console/go#models). Claude Code menjalankan tugas latar belakang pada alias `haiku`, jadi beri model Go dengan
+kuota besar. Setelah kuota Go bulanan suatu model habis, permintaannya ditolak, atau bila
+[Use balance](/console/go) aktif, permintaan tersebut menagih saldo Anda.
+
+```json title="~/.claude/settings.json"
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://opencode.ai/inference/go/anthropic",
+    "ANTHROPIC_AUTH_TOKEN": "oc_sk_...",
+    "ANTHROPIC_MODEL": "glm-5.3",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "glm-5.3",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "kimi-k3.1-pro",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "hy4-flash"
+  }
+}
+```
+
+[Console CLI](/console/harnesses#console-cli) menyetel alias yang sama dengan
+`npx @opencode/console setup claude-code --go`.
+
+## Model
+
+Gunakan ID model apa pun dari tabel [Console](/console/models#endpoints) atau [Go](/console/go#endpoints). Ganti model dalam
+sesi dengan `/model`, atau pilih satu untuk sekali eksekusi.
+
+```bash
+claude --model kimi-k3
+```
+
+## Console MCP
+
+Tambahkan server [Console MCP](/console/harnesses#console-mcp) untuk semua proyek Anda.
+
+```bash
+claude mcp add --transport http --scope user opencode-console https://opencode.ai/console/mcp
+```
+
+Jalankan `/mcp` di Claude Code, pilih `opencode-console`, dan masuk dari peramban.

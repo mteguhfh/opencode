@@ -1,0 +1,249 @@
+---
+title: "Tema CLI"
+description: "Pilih tema bawaan untuk antarmuka terminal OpenCode, gunakan warna terminal Anda sendiri, atau tambahkan tema Anda sendiri."
+---
+
+OpenCode hadir dengan banyak tema bawaan untuk mode terang dan gelap. Pilih satu di pengaturan, atau campur warna Anda sendiri.
+
+## Pilih tema
+
+Tekan `Ctrl+P`, pilih **Open settings**, lalu buka **Theme**. Tema bawaan adalah `opencode`. Tema bawaan sebelumnya masih tersedia sebagai `opencode-classic`.
+
+Anda juga dapat mengatur tema dan mode di [pengaturan CLI](/cli/config) global Anda:
+
+```json title="~/.config/opencode/cli.json"
+{
+  "$schema": "https://opencode.ai/v2/cli.json",
+  "theme": {
+    "name": "tokyonight",
+    "mode": "dark"
+  }
+}
+```
+
+Jalankan `/themes` untuk mengubah tema tanpa membuka pengaturan.
+
+## Warna sistem
+
+Saat OpenCode dapat membaca palet terminal Anda, pemilih tema menyertakan tema `system`. Tema ini mengambil warna dari latar depan, latar belakang, dan palet ANSI terminal Anda.
+
+Nama tema `system` memilih warna yang diturunkan dari terminal. Mode `system` mengikuti tampilan terang atau gelap terminal.
+
+## Mode
+
+Gunakan `system` untuk mengikuti tampilan terminal Anda, atau kunci tema ke mode terang atau gelap:
+
+| Mode | Perilaku |
+| --- | --- |
+| `system` | Ikuti tampilan terang atau gelap yang terdeteksi dari terminal. |
+| `dark` | Selalu gunakan warna gelap tema. |
+| `light` | Selalu gunakan warna terang tema. |
+
+Ini dipetakan ke bidang `mode` di dalam `theme` pada konfigurasi CLI Anda. Jika tema kustom hanya menyediakan satu mode, OpenCode menggunakan mode itu saat mode lainnya diminta.
+
+## Menambahkan tema
+
+Untuk menambahkan tema yang Anda unduh atau terima dari orang lain, salin berkas JSON-nya ke direktori tema global:
+
+```bash
+cp theme.json ~/.config/opencode/themes/
+```
+
+Anda juga dapat menaruh tema di direktori `.opencode/themes` proyek agar hanya tersedia di proyek tersebut.
+
+Nama berkas menjadi nama tema. Misalnya, `my-theme.json` muncul sebagai `my-theme`. Mulai ulang OpenCode setelah menambahkan berkas, lalu jalankan `/themes` untuk memilihnya.
+
+OpenCode hanya membaca berkas `.json`. Tema yang lebih dekat ke direktori saat ini menggantikan tema global atau induk dengan nama yang sama.
+
+## Menggunakan tema di plugin
+
+[Plugin TUI](/build/plugins/cli) membaca warna yang telah diselesaikan melalui `context.theme` dan mode aktif melalui `context.themeMode`. Gunakan token semantik agar plugin Anda mengikuti tema yang dipilih:
+
+```tsx title="Inside a TUI plugin component"
+import { usePlugin } from "@opencode/plugin/tui"
+
+function Status() {
+  const context = usePlugin()
+  return <text fg={context.theme.text.base}>Ready</text>
+}
+```
+
+API plugin TUI publik tidak mendaftarkan tema. Tambahkan definisi tema kustom dengan berkas JSON di direktori di atas.
+
+## Membuat tema
+
+Gunakan [alat tema](https://opencode.ai/theme/) kami untuk membuat atau mengedit tema. Alat ini memudahkan pemahaman struktur, perubahannya, dan definisi warna kustom. Penjelasan di bawah ini untuk referensi.
+
+Tema memisahkan token semantik bersama dari palet khusus mode:
+
+| Bagian | Tujuan |
+| --- | --- |
+| `base` | Pohon token lengkap yang dibagikan oleh setiap mode. |
+| `light`, `dark` | Palet hue lengkap dan penimpaan token opsional untuk mode tersebut. |
+
+Setiap tema menyediakan `base` lengkap dan mendefinisikan setidaknya satu dari `light` atau `dark`. Mode mewarisi dari `base` berkas; mode tidak mewarisi dari tema bawaan OpenCode atau dari satu sama lain.
+
+Contoh di bawah hanya menunjukkan bagian yang relevan untuk setiap konsep. Gunakan editor tema untuk menghasilkan berkas lengkap sebelum menyesuaikannya.
+
+### Struktur
+
+Letakkan warna yang digunakan kedua mode di `base`, lalu timpa di dalam `light` atau `dark` saat diperlukan:
+
+```json title="theme.json (excerpt)"
+{
+  "$schema": "https://opencode.ai/theme.json",
+  "base": {
+    "text": {
+      "base": "$hue.neutral.200",
+      "muted": "$hue.neutral.400"
+    }
+  },
+  "light": {
+    "hue": {}
+  },
+  "dark": {
+    "hue": {},
+    "text": {
+      "muted": "$hue.neutral.300"
+    }
+  }
+}
+```
+
+`base` lengkap menyediakan setiap token semantik. Setiap mode menyediakan setiap hue yang diperlukan dan dapat menimpa bagian mana pun dari pohon token base.
+
+### Warna dan referensi
+
+Warna dapat berupa nilai heksadesimal, `"transparent"`, atau referensi ke warna tema lain:
+
+```json title="Inside base or a mode"
+{
+  "text": {
+    "base": "#eeeeee",
+    "muted": "$hue.neutral.400"
+  },
+  "border": {
+    "base": "$text.muted"
+  }
+}
+```
+
+### Hue
+
+Hue adalah skala warna sembilan langkah. Setiap mode mendefinisikan delapan hue dasar dan tiga alias:
+
+| Jenis | Nilai |
+| --- | --- |
+| Dasar | `gray`, `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple` |
+| Alias | `accent`, `interactive`, `neutral` |
+| Langkah | `100`, `200`, `300`, `400`, `500`, `600`, `700`, `800`, `900` |
+
+Definisikan kesembilan langkah untuk hue dasar, atau aliaskan satu hue ke hue lain:
+
+```json title="Inside light or dark"
+{
+  "hue": {
+    "purple": {
+      "100": "#b38ff4",
+      "200": "#9d7cd8",
+      "300": "#8869bd",
+      "400": "#7357a2",
+      "500": "#5f4688",
+      "600": "#4b356f",
+      "700": "#392557",
+      "800": "#271640",
+      "900": "#17072b"
+    },
+    "accent": "$hue.purple"
+  }
+}
+```
+
+Langkah hue mengikuti arah kontras mode. Tema terang berjalan dari gelap di `100` hingga terang di `900`; tema gelap berjalan dari terang di `100` hingga gelap di `900`.
+
+Array `categorical` di `base` menetapkan urutan hue yang digunakan untuk membedakan agen dan item berulang lainnya:
+
+```json title="Inside base"
+{
+  "categorical": ["accent", "purple", "green", "blue"]
+}
+```
+
+### Token semantik
+
+Token semantik menetapkan warna ke peran UI. Komponen menggunakan peran ini alih-alih memilih warna secara langsung.
+
+| Grup | Tujuan |
+| --- | --- |
+| `text` | Teks base, redup, samar, pilihan, aksi, bidang formulir, dan umpan balik. `faint` bawaannya `muted`. |
+| `background` | Isian latar untuk base, pilihan, permukaan terangkat, aksi, bidang formulir, dan umpan balik. |
+| `border`, `scrollbar` | Warna garis tepi dan bilah gulir. |
+| `diff` | Warna untuk baris yang ditambahkan, dihapus, konteks, sorotan, dan nomor baris. |
+| `syntax` | Penyorotan kode sumber. |
+| `markdown` | Elemen Markdown. |
+
+Misalnya, `text.muted` mengontrol teks sekunder sedangkan `background.raised` mendefinisikan permukaan yang terangkat secara bertahap:
+
+```json title="Inside base"
+{
+  "text": {
+    "base": "$hue.neutral.200",
+    "muted": "$hue.neutral.400"
+  },
+  "background": {
+    "base": "$hue.neutral.800",
+    "raised": {
+      "base": "$hue.neutral.700",
+      "high": "$hue.neutral.600",
+      "max": "$hue.neutral.500"
+    }
+  }
+}
+```
+
+`text.selection` dan `background.selection` mewarnai teks yang Anda pilih dengan mouse atau keyboard. Default-nya adalah aksi utama yang difokuskan, `text.action.primary.$focused` pada `background.action.primary.$focused`.
+
+Kunci sintaks adalah `comment`, `keyword`, `function`, `variable`, `string`, `number`, `type`, `operator`, dan `punctuation`.
+
+Kunci Markdown adalah `text`, `heading`, `link`, `linkText`, `code`, `blockQuote`, `emphasis`, `strong`, `horizontalRule`, `listItem`, `listEnumeration`, `image`, `imageText`, dan `codeBlock`.
+
+### Aksi dan status
+
+Aksi memiliki varian `primary`, `secondary`, dan `destructive`. Aksi dan bidang formulir menggunakan `base` ditambah status interaksi opsional:
+
+```json title="Inside base or a mode"
+{
+  "text": {
+    "action": {
+      "primary": {
+        "base": "$hue.interactive.400",
+        "$hovered": "$hue.interactive.300",
+        "$disabled": "$hue.neutral.600"
+      }
+    }
+  }
+}
+```
+
+Kunci status adalah `$hovered`, `$focused`, `$pressed`, `$selected`, dan `$disabled`. Status yang tidak ditentukan menggunakan warna `base` dari aksi atau bidang formulir tersebut.
+
+### Permukaan dialog
+
+Panel, dialog, menu, dan toast memilih kedalamannya dari `background.raised`. Dialog juga dapat menimpa token semantik dengan `@dialog`:
+
+```json title="Inside base or a mode"
+{
+  "@dialog": {
+    "background": {
+      "base": "$background.raised.base",
+      "action": {
+        "primary": {
+          "$hovered": "$background.raised.high"
+        }
+      }
+    }
+  }
+}
+```
+
+TUI menyelesaikan referensi lagi setelah menerapkan `@dialog`, sehingga token yang merujuk `$background.base` mengikuti latar dialog. `base` dari aksi kontekstual menjadi nilai cadangan untuk status yang tidak ditentukan; penimpaan status eksplisit tetap diutamakan.

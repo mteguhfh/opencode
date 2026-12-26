@@ -1,0 +1,169 @@
+---
+title: "Lampiran"
+description: "Lampirkan berkas, direktori, dan gambar ke prompt OpenCode, lalu lihat apa yang diterima model untuk setiap format."
+---
+
+## Lampirkan
+
+Lampirkan berkas lokal, lalu minta OpenCode memakainya dalam prompt Anda. Di klien
+desktop atau web, pilih **Attach file**, tempel berkas, atau seret berkas ke prompt.
+
+```text
+Summarize the attached README.md and list the required setup steps.
+```
+
+Pilihan pemilih berkas desktop dapat berjumlah hingga 20 MiB. Antarmuka lain
+dapat menerapkan batas sisi klien yang lebih rendah.
+
+<Callout type="warning">
+  Pilih model dengan input gambar sebelum melampirkan gambar. OpenCode dapat meneruskan gambar yang didukung ke penyedia, tetapi
+  penyedia dan model tetap memberlakukan format, dimensi, jumlah berkas, dan ukuran mereka sendiri. Model khusus teks dapat menolak
+  permintaan.
+</Callout>
+
+## Sintaks
+
+Input prompt dan perintah V2 menjelaskan lampiran dengan `uri` serta `name` dan
+`description` yang opsional:
+
+```json
+{
+  "uri": "file:///home/me/project/src/server.ts",
+  "name": "server.ts",
+  "description": "HTTP server entrypoint"
+}
+```
+
+Gunakan URL `file:` absolut untuk berkas atau direktori yang tersedia bagi
+server. Untuk berkas teks, parameter `start` dan `end` positif memilih baris
+berbasis satu.
+
+```text
+file:///home/me/project/src/server.ts?start=20&end=60
+```
+
+Gunakan URL `data:` untuk mengirim konten secara inline:
+
+```json
+{
+  "uri": "data:text/plain;base64,SGVsbG8sIE9wZW5Db2RlIQ==",
+  "name": "greeting.txt"
+}
+```
+
+URL lampiran HTTP dan HTTPS tidak didukung. Lihat
+[referensi API](/build/api) yang dihasilkan untuk pengiriman prompt secara terprogram.
+
+## Format
+
+Sesi V2 saat ini membuat jenis lampiran berikut terlihat oleh model:
+
+| Masukan                 | Yang diterima model                                      | Contoh             |
+| ----------------------- | -------------------------------------------------------- | ------------------ |
+| Berkas teks UTF-8       | Nama berkas dan teks hasil dekode                        | `README.md`        |
+| Direktori               | Daftar non-rekursif berkas dan direktori langsung       | `file:///home/me/` |
+| PNG, JPEG, GIF, atau WebP | Media gambar                                           | `diagram.png`      |
+| PDF                     | Media dokumen                                            | `report.pdf`       |
+
+PDF memerlukan model dengan input PDF. Jika model tidak mendukung jenis
+lampiran, OpenCode mengirim catatan singkat sebagai gantinya.
+
+SVG diperlakukan sebagai teks. Lampiran prompt biner AVIF, BMP, audio, video,
+dan biner lainnya tidak disertakan dalam permintaan model. Konversi biner yang
+tidak didukung ke teks atau gambar yang didukung terlebih dahulu; misalnya,
+konversi gambar BMP ke PNG sebelum melampirkannya.
+
+OpenCode membaca setiap lampiran sebelum menerima prompt. OpenCode menolak URL
+tidak valid, jalur yang tidak dapat dibaca, jalur selain berkas atau direktori,
+dan lampiran hasil dekode di atas 20 MiB. Jenis media dideteksi dari byte, jadi
+mengubah nama berkas atau jenis media URL `data:` tidak membuat biner yang tidak
+didukung terlihat.
+
+## Gambar
+
+Konfigurasikan normalisasi gambar di `opencode.json` atau `opencode.jsonc`:
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "media": {
+    "image": {
+      "auto_resize": true,
+      "max_width": 2000,
+      "max_height": 2000,
+      "max_base64_bytes": 5242880,
+    },
+  },
+}
+```
+
+Semua bidang bersifat opsional:
+
+| Bidang             | Bawaan    | Perilaku                                                                  |
+| ------------------ | --------- | ------------------------------------------------------------------------- |
+| `auto_resize`      | `true`    | Ubah ukuran gambar yang melebihi batas yang dikonfigurasi; jika `false`, tolak gambar. |
+| `max_width`        | `2000`    | Lebar maksimum dalam piksel; harus bilangan bulat positif.                |
+| `max_height`       | `2000`    | Tinggi maksimum dalam piksel; harus bilangan bulat positif.               |
+| `max_base64_bytes` | `5242880` | Jumlah byte maksimum dalam gambar yang dienkode Base64; harus bilangan bulat positif. |
+
+Misalnya, konfigurasi ini menolak, bukan mengubah ukuran, gambar yang lebarnya lebih dari 1200 piksel:
+
+```jsonc title="opencode.jsonc"
+{
+  "media": {
+    "image": {
+      "auto_resize": false,
+      "max_width": 1200,
+    },
+  },
+}
+```
+
+Pengaturan ini berlaku untuk gambar yang didukung yang dilampirkan ke prompt dan
+untuk gambar yang dikembalikan oleh alat `read` bawaan.
+
+## Pemrosesan
+
+Alat `read` mengenali PNG, JPEG, GIF, dan WebP dari isinya dan membaca data
+gambar sumber hingga 20 MiB. Alat ini memeriksa lebar, tinggi, dan panjang Base64
+terhadap batas gambar yang dikonfigurasi.
+
+Dengan `auto_resize: true`, OpenCode mempertahankan rasio aspek dan memperkecil
+gambar hingga batas dimensi. OpenCode lalu mencoba encoding PNG dan JPEG yang
+makin kecil sampai batas Base64 terpenuhi, sehingga jenis media keluaran dapat
+berubah.
+
+```text
+Input:  4000 × 2000 WebP
+Limits: 2000 × 2000
+Output: 2000 × 1000 PNG or JPEG
+```
+
+Jika tidak ada encoding yang cocok, pemrosesan gagal. Dengan `auto_resize: false`,
+gambar yang melebihi batas mana pun gagal tanpa dimodifikasi; gambar yang tidak
+dapat didekode juga gagal.
+
+```text
+Input:  2400 × 1600 JPEG
+Limit:  max_width = 2000, auto_resize = false
+Result: Image processing fails
+```
+
+Jika pengubah ukuran gambar tidak tersedia, OpenCode meneruskan gambar asli
+tanpa perubahan. Jadi, pengaturan gambar adalah batas pemrosesan, bukan batas
+unggah atau keamanan.
+
+## Batas
+
+| Batas                         | Nilai atau perilaku                                           | Contoh                                       |
+| ----------------------------- | ------------------------------------------------------------- | -------------------------------------------- |
+| Lampiran langsung             | 20 MiB hasil dekode per item; klien dapat memberlakukan batas lebih rendah | Dua berkas 12 MiB lolos batas per item       |
+| Pilihan pemilih desktop       | Total 20 MiB                                                  | Dua berkas 12 MiB melebihi batas pilihan     |
+| `max_base64_bytes`            | Hanya Base64 terenkode, tidak termasuk URL `data:` lengkap   | `SGVsbG8=` dihitung 8 byte                   |
+| Batas gambar penyedia         | Berlaku setelah pemrosesan OpenCode                           | Penyedia dapat menolak gambar yang diterima  |
+| Dukungan model untuk lampiran teks | Tidak memerlukan model multimodal                        | `notes.txt` disisipkan sebagai teks prompt   |
+| Batas teks `read`             | Memakai batas penomoran halaman dan pemotongan terpisah       | Baca log besar per halaman                   |
+
+Klien yang menerima berkas tidak menjamin isinya sampai ke model. Lampiran harus
+memakai format yang terlihat oleh model dan memenuhi batas OpenCode serta
+penyedia.

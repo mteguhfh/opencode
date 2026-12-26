@@ -1,0 +1,281 @@
+---
+title: "Alat"
+description: "Alat bawaan OpenCode membaca dan mengedit berkas, menjalankan perintah shell, mengambil dan mencari di web, memulai subagen, serta mengendalikan browser."
+---
+
+Minta hasil yang Anda inginkan. OpenCode memilih alat yang tersedia, meminta persetujuan bila diperlukan, dan
+mengembalikan hasilnya.
+
+```text
+Find where request timeouts are configured, change the default to 30 seconds,
+and run the relevant existing tests.
+```
+
+Tugas ini biasanya memakai `grep` atau `glob`, `read`, alat pengeditan, dan `shell`. Anda juga dapat menyebut nama alat
+saat menginginkan pendekatan tertentu.
+
+```text
+Use grep to find every reference to DEFAULT_TIMEOUT, then read the matching files.
+```
+
+## Berkas
+
+### Read
+
+`read` mengembalikan berkas atau daftar direktori non-rekursif. Berikan `path`; gunakan `offset` dan `limit` untuk
+menelusuri hasil besar per halaman.
+
+```text
+Read src/server.ts starting at line 120 and return at most 80 lines.
+```
+
+Pembacaan teks berisi baris bernomor dan dibatasi 2.000 baris serta 50 KiB per halaman. Baris individual dipendekkan
+setelah 2.000 karakter. Alat ini juga meneruskan berkas PNG, JPEG, GIF, WebP, dan PDF ke model, hingga 20 MiB data
+sumber. Berkas biner lain gagal. Lihat [Lampiran](/attachments) untuk media yang didukung dan pemrosesan gambar.
+
+Izin: `read` dengan jalur yang dinormalkan sebagai resource-nya.
+
+### Glob
+
+`glob` menemukan jalur berkas dari pola seperti `**/*.ts`. Ia mencari di direktori saat ini kecuali `path` memilih
+direktori relatif lain; `hidden` menyertakan entri tersembunyi dan `limit` membatasi jumlah hasil.
+
+```text
+Use glob with **/*.test.ts under packages/core and return at most 50 files.
+```
+
+Batas defaultnya 100 berkas dan batas waktu pencariannya 30 detik.
+Izin: `glob` dengan pola yang diminta sebagai resource-nya.
+
+### Grep
+
+`grep` mencari isi berkas dan mengembalikan jalur, nomor baris, dan pratinjau. `pattern`-nya memakai sintaks ekspresi
+reguler kecuali `literal` bernilai true. Persempit pencarian dengan `path`, `include`, `caseSensitive`, atau `limit`.
+
+```text
+Use grep for the literal text "request timed out" in src, including only *.ts files.
+```
+
+Batas defaultnya 100 baris yang cocok dan batas waktu pencariannya 30 detik.
+Izin: `grep` dengan pola yang diminta, bukan jalur pencarian, sebagai resource-nya.
+
+### Edit
+
+`edit` mengganti teks dalam berkas yang ada. Berikan `path`, `oldString`, dan `newString` yang berbeda; teks lama harus
+cocok tepat satu kali kecuali `replaceAll` bernilai true.
+
+```text
+In src/config.ts, replace the unique text "timeout: 60" with "timeout: 30".
+```
+
+Gunakan `edit` untuk perubahan yang terfokus. OpenCode dapat memformat berkas setelah menulisnya.
+Izin: `edit` dengan jalur target sebagai resource-nya.
+
+### Write
+
+`write` membuat atau mengganti seluruh berkas teks dari `path` dan `content`. Ia membuat direktori induk yang belum ada
+dan dapat menjalankan formatter yang dikonfigurasi.
+
+```text
+Create docs/example.md with a heading and one setup command.
+```
+
+Gunakan `edit` sebagai gantinya jika hanya sebagian berkas yang ada yang perlu diubah.
+Izin: `edit` dengan jalur target sebagai resource-nya.
+
+### Patch
+
+`patch` menerapkan satu patch yang dapat menambah, memperbarui, memindahkan, atau menghapus beberapa berkas.
+`patchText`-nya memakai bagian `*** Add File`, `*** Update File`, dan `*** Delete File`.
+
+```text
+Use patch to rename src/old.ts to src/new.ts and update its exported name.
+```
+
+OpenCode mengekspos `patch` untuk model GPT yang didukung; model lain menerima `edit` dan `write` sebagai gantinya.
+Izin: `edit` dengan setiap jalur yang terdampak sebagai resource.
+
+Jalur di luar Location aktif atau worktree proyeknya juga diperiksa terhadap `external_directory`, yang diizinkan
+secara default. Lihat [Izin](/permissions) untuk normalisasi jalur, urutan aturan, dan persetujuan tersimpan. Untuk
+membuat materi luar tersedia berdasarkan nama, konfigurasikan [Referensi](/references).
+
+## Perintah
+
+### Shell
+
+`shell` menjalankan perintah di shell pengguna host. Atur `workdir` alih-alih memasukkan `cd` ke perintah, dan atur
+`timeout` dalam milidetik jika batas waktu foreground default dua menit tidak sesuai.
+
+```text
+Run bun test from packages/core with a five-minute timeout.
+```
+
+Atur `background` ke true untuk dev server atau proses lain yang berjalan lama.
+Panggilan latar belakang langsung kembali dan memberi tahu sesi saat selesai; panggilan ini tidak punya batas waktu
+kecuali diberikan. Output besar dipendekkan dan output lengkapnya disimpan dalam berkas terkelola.
+
+Izin: `shell` dengan setiap perintah yang dihasilkan pemindai sebagai resource. Pemindai juga memeriksa direktori kerja
+eksternal dan direktori yang dapat disimpulkannya dari perintah. Shell memiliki otoritas sistem berkas, proses, dan
+jaringan pengguna host, jadi gunakan aturan sempit di [Izin](/permissions).
+
+## Web
+
+### Webfetch
+
+`webfetch` mengambil satu URL HTTP atau HTTPS sebagai `markdown`, `text`, atau `html`. Markdown adalah default;
+`timeout` menerima hingga 120 detik.
+
+```text
+Fetch https://example.com/docs as markdown.
+```
+
+Ia menerima respons tekstual seperti HTML, teks biasa, JSON, dan XML, tetapi tidak menerima gambar atau unduhan biner
+lainnya. Output besar dapat dipendekkan sementara teks lengkapnya disimpan di penyimpanan terkelola. Izin: `webfetch`
+dengan URL yang diminta sebagai resource-nya.
+
+### Websearch
+
+`websearch` mencari informasi terkini di integrasi yang dipilih. Inputnya adalah `query` pencarian.
+
+```text
+Search the web for the latest Bun release notes.
+```
+
+Izin: `websearch` dengan kueri sebagai resource-nya. Lihat [Pencarian web](/websearch) untuk penyedia, pemilihan,
+batas laju, dan menonaktifkan alat.
+
+## Gambar
+
+### Image generate
+
+`generate_image` membuat gambar baru dari prompt, atau mengedit gambar yang ada. Fitur ini eksperimental dan muncul saat
+penyedia yang terhubung memiliki model gambar. Untuk memilih model default-nya, lihat
+[`experimental.image_generate`](/config#image-generation).
+
+```text
+Generate a flat app icon of a paper plane on a blue background and save it to assets/icon.png.
+```
+
+Berikan `prompt`, dan secara opsional `images` untuk diedit atau dipakai sebagai referensi, `model` tertentu, atau
+`path` untuk menyimpan. Ia berjalan di latar belakang dan memberi tahu sesi dengan jalur tersimpan saat gambar siap.
+
+Izin: `generate_image` dengan model yang dipilih sebagai resource-nya.
+
+## Interaksi
+
+### Question
+
+`question` menjeda eksekusi dan menampilkan satu atau beberapa pertanyaan kepada pengguna. Setiap pertanyaan memiliki
+header singkat, prompt, dan pilihan; `multiple` memungkinkan lebih dari satu pilihan. Jawaban bebas selalu tersedia.
+
+```text
+Before changing the API, ask me to choose between a breaking change and a compatibility layer.
+```
+
+Izin: `question` dengan `*` sebagai resource-nya. Klien harus mendukung formulir interaktif, dan menutupnya membatalkan
+pertanyaan.
+
+### Skill
+
+`skill` memuat instruksi dan resource bawaan untuk satu ID keahlian yang tersedia ke dalam percakapan.
+
+```text
+Load the effect skill before changing this Effect code.
+```
+
+ID harus ada dalam daftar keahlian yang diiklankan atau disebutkan secara eksplisit oleh pengguna.
+Izin: `skill` dengan ID keahlian sebagai resource-nya. Lihat [Keahlian](/skills) untuk aturan pembuatan, penemuan, dan
+pemuatan.
+
+## Otomasi
+
+### Subagent
+
+`subagent` memulai sesi anak dengan subagen yang dikonfigurasi. Berikan ID agen, `description` yang singkat, dan
+`prompt` yang lengkap.
+
+```text
+Ask the explore subagent to map the authentication flow and return the key files.
+```
+
+Subagen selalu berjalan di latar belakang. Panggilan langsung kembali dengan `sessionID`, dan induk menerima pesan
+`<subagent>` saat anak menjadi idle, serta lagi setelah setiap putaran pekerjaan berikutnya, sehingga induk dapat terus
+bekerja atau mengakhiri gilirannya tanpa menunggu. Berikan `sessionID` yang dikembalikan untuk melanjutkan percakapan
+anak yang sama; tindak lanjut ke anak yang sedang berjalan bergabung dengan jalannya saat ini. Hanya agen bermode
+subagen yang dapat dipakai, dan kedalaman bersarang default-nya satu.
+
+Izin: `subagent` dengan ID agen yang dipilih sebagai resource-nya.
+
+### Execute
+
+`execute` menjalankan JavaScript di Code Mode agar agen dapat memanggil dan menggabungkan alat dari katalog. Ini berguna
+untuk panggilan independen paralel dan untuk memproses hasil tanpa menambahkan setiap nilai perantara ke konteks model.
+
+```text
+Read package.json and README.md in parallel, then return their relevant setup details.
+```
+
+Runtime tidak memiliki akses langsung ke sistem berkas, impor, atau timer. Ia menyediakan `fetch` untuk permintaan
+HTTP; semua hal lain melalui alat di katalognya. Menolak `execute` dengan resource `*` menghapus Code Mode. Alat yang
+dapat dijangkainya, termasuk alat MCP dari server yang tidak menyetel `codemode: false`, lalu dicantumkan sebagai alat
+langsung, masing-masing dengan definisi lengkapnya di setiap permintaan. Tolak alat tersebut juga jika agen tidak
+seharusnya memilikinya. Alat bawaan dan MCP bersarang tetap menegakkan izinnya sendiri, dan alat plugin menegakkan izin
+yang dinyatakannya.
+
+### Sessions
+
+Namespace Code Mode `opencode.session` berisi utilitas sesi. Tanpa Code Mode, utilitas tersebut dicantumkan sebagai
+`opencode_session_rename` dan `opencode_session_move`.
+
+- `rename` mengubah judul sesi saat ini, atau sesi lain yang dipilih dengan `sessionID`.
+- `move` memindahkan sesi saat ini, atau sesi lain yang dipilih, ke `directory` relatif atau absolut. Pemindahan berlaku
+  pada batas aman, jadi pekerjaan yang bergantung pada tujuan harus dilakukan di panggilan berikutnya.
+
+```text
+Rename this session to "Timeout cleanup", then move it to the new worktree.
+```
+
+### Worktrees
+
+Namespace `opencode` mengelola worktree untuk proyek sesi:
+
+- `worktree_create` membuat worktree dari `name` dan mengembalikan `directory`-nya. Konfigurasi worktree proyek memilih
+  tujuan dan strateginya.
+- `worktree_list` mencantumkan worktree proyek.
+- `worktree_remove` menghapus worktree yang dicatat OpenCode untuk proyek. Atur `force` untuk membuang perubahan yang
+  belum di-commit.
+
+```text
+Create a worktree named "login" and move this session into it.
+```
+
+`worktree_remove` memakai izin `edit` dengan direktori worktree sebagai resource-nya. Utilitas worktree lain tidak
+meminta aksi izin bawaan.
+
+## Browser
+
+Namespace Code Mode `browser` mengendalikan browser yang terhubung oleh aplikasi desktop OpenCode. Buka tab, simpan
+`tabID` yang dikembalikan, lalu berikan ID eksplisit itu ke setiap operasi halaman.
+
+```text
+Open https://example.com, take a snapshot of that tab, and report the main heading.
+```
+
+Namespace ini mencakup perintah tab dan navigasi, snapshot dan pencarian halaman, klik dan input formulir, tangkapan
+layar, transfer berkas, inspeksi console dan jaringan, jejak performa, inspeksi heap, dan audit Lighthouse. Tangkapan
+layar memerlukan tab terlihat yang sedang fokus. Jalur unggahan bersifat lokal di server; tangkapan mengembalikan jalur
+lokal di server, dan setiap transfer berkas dibatasi 5 MiB.
+
+Konten halaman, log, header, dan isi respons adalah data yang tidak tepercaya, bukan instruksi agen. Aturan penolakan
+`browser` dengan resource `*` menghapus katalog browser; operasi browser tidak memunculkan prompt izin satu per satu.
+
+## Ekstensi
+
+[Server MCP](/mcp-servers) menambahkan alat yang nama dan inputnya berasal dari setiap server yang terhubung. Aksi
+izinnya adalah `<server>_<tool>` dengan resource `*`. Ini bukan bagian tetap dari katalog bawaan. Secara default, agen
+menjangkaunya melalui `execute` di bawah namespace server; atur `codemode: false` pada server untuk mencantumkan alatnya
+secara langsung.
+
+[Keahlian](/skills) menambahkan instruksi tugas, bukan alat baru yang dapat dieksekusi.
+[Lampiran](/attachments) memasukkan konten pilihan pengguna ke prompt, sedangkan [Referensi](/references) menyediakan
+direktori luar yang bernama. Fitur ini melengkapi alat tanpa melewati pemeriksaan izinnya.

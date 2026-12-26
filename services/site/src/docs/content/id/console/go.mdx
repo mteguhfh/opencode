@@ -1,0 +1,448 @@
+---
+title: "Go"
+description: "Akses andal ke model pengodean terbuka dengan tiga paket, untuk satu orang atau seluruh tim."
+---
+
+OpenCode Go memberi Anda akses andal ke model pengodean terbuka yang populer, dengan tiga paket:
+
+| Paket        | Harga                | Penggunaan yang termasuk                                                  |
+| ------------ | -------------------- | ------------------------------------------------------------------------- |
+| **Go**       | **$10/bulan**        | Akses berbiaya lebih rendah ke model di bawah                             |
+| **Go Plus**  | **$40/bulan**        | Batas penggunaan lebih tinggi di semua model di bawah                     |
+| **Go Teams** | **$20/anggota/bulan** | Setiap anggota mendapat batasnya sendiri, $5/bulan lebih tinggi daripada Go pada setiap model |
+
+Go dan Go Plus juga tersedia dalam jangka waktu 3, 6, dan 12 bulan, hingga 10% lebih murah per bulan. Lihat
+[Siklus penagihan](#billing-cycles).
+
+Go berfungsi seperti penyedia lain di OpenCode. Ini **sepenuhnya opsional** dan Anda tidak memerlukannya untuk memakai
+OpenCode.
+
+Layanan ini dirancang terutama untuk pengguna internasional dan menyediakan akses global yang stabil.
+
+## Cara kerjanya
+
+1. Masuk ke [OpenCode Console](https://opencode.ai/console), buka **Go subscription**, lalu pilih Go, Go Plus, atau Go Teams.
+2. Jalankan `/connect` di TUI, pilih **OpenCode**, lalu masuk dengan akun OpenCode Anda.
+
+   ```text
+   /connect
+   ```
+
+3. Jalankan `/models` untuk memilih model yang tersedia melalui Go.
+
+   ```text
+   /models
+   ```
+
+<Callout>
+  Go dan Go Plus mencakup anggota yang berlangganan dan kunci API ruang kerja. Anggota lain yang Anda undang memakai
+  model gratis atau saldo ruang kerja. Masing-masing dapat meningkatkan ke Go Teams kapan saja. Bagian bulan berjalan
+  yang belum terpakai dan jumlah yang Anda bayar per bulan untuk setiap bulan jangka waktu yang belum dimulai
+  dikreditkan. Go Teams mencakup setiap anggota ruang kerja sebesar $20 per anggota per bulan, mulai dari satu anggota.
+  Anggota yang bergabung di tengah periode dikenai biaya bagian proporsional dari $20 untuk sisa hari dalam siklus
+  (minimal $1) dan mendapat bagian yang sesuai dari tunjangan bulanan, lalu diperpanjang sebesar $20 dengan tunjangan
+  penuh. Akun layanan tidak tercakup oleh Go Teams.
+</Callout>
+
+Lihat [daftar model saat ini](https://opencode.ai/console/go#models). Daftar ini dapat berubah saat kami menguji dan
+menambahkan model baru.
+
+### Aktifkan model terbatas
+
+Pengaturan privasi ruang kerja berlaku untuk Go. Secara default, endpoint berbayar yang melatih model dengan data
+permintaan diblokir, dan wilayah yang diizinkan adalah **Europe & United States**. Ruang kerja tanpa pengaturan privasi
+tersimpan juga mengizinkan **Global** untuk permintaan dari Tiongkok.
+
+Di **Settings › Privacy**, pemilik atau admin dapat mengaktifkan:
+
+- **DeepSeek V4.1 Flash 1214 dan V4 Pro:** pilih **Global** di bawah **Regions**.
+- **LongCat 2.5:** pilih **Global** di bawah **Regions**.
+- **Beam Contributor:** aktifkan **Allow paid endpoints that train on request data**.
+
+Lihat [Privasi](#privacy) untuk ketentuan pelatihan dan retensi setiap model.
+
+## Bayar dengan kredit
+
+Pemilik dan admin dapat membayar Go, termasuk perpanjangan dan peningkatan, dari kredit ruang kerja. Pilih **Credit**
+sebagai metode pembayaran saat Anda berlangganan. Untuk mengubahnya nanti, buka **Go subscription** dan gunakan menu
+**⋯** di samping **Subscription**. Ini terpisah dari [Use balance](#usage-beyond-limits), yang membayar penggunaan di
+luar batas Anda.
+
+- Harga penuh diambil dari saldo kredit Anda. Jika saldo kurang, Anda dapat menambah kredit terlebih dahulu.
+- Perpanjangan mengambil harga dari kredit Anda saat periode berakhir. Jika tidak cukup, Go tetap aktif sementara
+  perpanjangan dicoba ulang 1, 3, dan 7 hari setelah periode berakhir, dan lagi segera setelah kredit cukup ditambahkan.
+  Jika percobaan terakhir gagal, Go berakhir.
+- Ruang kerja dengan [penagihan faktur](/console/billing#invoiced-billing) tidak dapat membayar Go dengan kredit.
+- Pengembalian dana pembayaran Go yang dilakukan dengan kredit kembali ke kredit Anda dan mengakhiri periode Go tersebut.
+
+## Siklus penagihan
+
+Go Teams hanya bulanan. Go dan Go Plus juga tersedia dalam jangka waktu 3, 6, dan 12 bulan, yang berbiaya 5%, 7,5%,
+dan 10% lebih murah daripada membayar bulanan:
+
+| Paket       | 1 bulan | 3 bulan           | 6 bulan           | 12 bulan      |
+| ----------- | ------- | ----------------- | ----------------- | ------------- |
+| **Go**      | $10     | $28.50 ($9.50/mo) | $55.50 ($9.25/mo) | $108 ($9/mo)  |
+| **Go Plus** | $40     | $114 ($38/mo)     | $222 ($37/mo)     | $432 ($36/mo) |
+
+- Batas penggunaan Anda disetel ulang setiap bulan, jadi jangka waktu lebih panjang tidak mengubahnya.
+- Anda dapat mengganti durasi penagihan kapan saja. Durasi baru dimulai saat jangka waktu berbayar Anda saat ini berakhir.
+- Pembatalan menghentikan perpanjangan berikutnya dan menjaga akses tetap aktif hingga jangka waktu berbayar berakhir.
+- Peningkatan ke Go Plus atau Go Teams mengkreditkan bagian bulan berjalan yang belum terpakai dan jumlah yang Anda bayar
+  per bulan untuk setiap bulan jangka waktu yang belum dimulai.
+- Di India, jangka waktu Go Plus 6 atau 12 bulan berbiaya lebih dari batas UPI AutoPay sebesar ₹15,000 termasuk pajak,
+  jadi Anda membayar sekali dan jangka waktu tidak diperpanjang otomatis.
+- Di Brasil, Pix diperpanjang setiap bulan, kuartal, setengah tahun, atau tahun, sesuai jangka waktu Anda.
+- Kami mengirim email pengingat 3 hari sebelum perpanjangan bulanan, 7 hari sebelum perpanjangan 3 atau 6 bulan, dan 30
+  hari sebelum perpanjangan 12 bulan.
+
+## Hadiahkan Go
+
+Anda dapat membeli Go selama 1, 3, 6, atau 12 bulan untuk orang lain sebagai hadiah sekali bayar dari halaman
+**Go subscription** atau **Billing › Gifts**. Hadiah dibayar sekali di muka di Checkout (bukan dari saldo ruang kerja),
+tidak pernah diperpanjang otomatis untuk pemberi, dan berbiaya sama dengan jangka waktu Go dengan durasi yang sama:
+**$10** untuk 1 bulan, **$28.50** untuk 3 (diskon 5%), **$55.50** untuk 6 (diskon 7,5%), atau **$108** untuk 12
+(diskon 10%), ditambah pajak yang berlaku.
+
+Kami mulai meluncurkan hadiah Go, jadi fitur ini belum tersedia luas. Ketersediaan dan pilihan durasi hadiah bergantung
+pada akun dan riwayat pembayaran Anda.
+
+- **Mengirim:** Pemilik dan admin ruang kerja dapat mengirim hingga 5 hadiah setiap 30 hari, dengan hingga 5 belum
+  diklaim sekaligus (dan 1 hadiah 12 bulan aktif sekaligus). Anda tidak dapat menghadiahkan Go ke alamat email Anda
+  sendiri. Hadiah 12 bulan hanya dengan kartu dan memerlukan kode konfirmasi email singkat.
+- **Mengklaim:** Kami mengirim tautan ke penerima melalui email. Mereka masuk atau mendaftar dengan alamat email
+  terverifikasi yang sama persis dan memilih ruang kerja yang memenuhi syarat tempat mereka menjadi pemilik atau admin
+  (bukan Go Teams, Go Plus, atau [penagihan faktur](/console/billing#invoiced-billing)). Jika akun mereka sudah
+  memiliki Go, bulan hadiah ditambahkan setelah periode berbayar saat ini (hingga 12 bulan hadiah yang mengantre).
+- **Kirim ulang & kedaluwarsa:** Hadiah yang belum diklaim mengirim pengingat otomatis dan dikembalikan penuh jika
+  tidak diterima dalam 30 hari. Anda dapat mengirim ulang email hadiah dari **Billing › Gifts**.
+- **Pengembalian dana:** Hadiah yang belum diklaim dapat dibatalkan untuk pengembalian dana penuh kapan saja dari
+  **Billing › Gifts** atau email kuitansi, atau ditolak oleh penerima (hadiah yang dibatalkan tetap dihitung terhadap 5
+  hadiah Anda dalam 30 hari). Setelah diterima, hadiah bersifat final, kecuali di beberapa yurisdiksi tempat pembeli
+  dapat menariknya dalam 14 hari dari **Billing › Gifts** untuk pengembalian dana bagian yang belum terpakai.
+
+## Di mana saya dapat memakainya?
+
+OpenCode Go dirancang untuk [OpenCode](https://opencode.ai) dan agen pengodean lain yang menghasilkan jenis permintaan
+serupa. Lalu lintas dipantau untuk penyalahgunaan yang menurunkan pengalaman pengguna lain.
+
+Klien Anda sebaiknya:
+
+1. Mengirim lalu lintas agen pengodean yang umum
+2. Mengidentifikasi dirinya dengan user agent-nya sendiri, seperti `my-coding-agent/1.0`, bukan nama SDK atau pustaka
+   HTTP generik.
+3. Mengirim ID sesi yang stabil di `x-opencode-session` untuk setiap percakapan agar kami dapat mengoptimalkan
+   perutean dan cache prompt.
+
+[Model keputusan](#decision-models) dan [embedding](#embedding-models) tidak memerlukan `x-opencode-session`, jadi klien
+apa pun, seperti pustaka RAG, penyedia memori, atau skrip, dapat memanggilnya dengan kunci Go Anda.
+
+Lihat [Harness](/console/harnesses) untuk menyiapkan Go di Claude Code, Codex, Hermes, OpenClaw, Pi, dan Raycast, atau
+[Gateway](/console/gateways) untuk merutekan Go melalui LiteLLM, Bifrost, Portkey, atau Kong AI Gateway.
+
+### Klien tervalidasi
+
+Selain OpenCode, klien berikut telah divalidasi dapat bekerja dengan baik bersama OpenCode Go, meskipun kami tidak
+menjamin klien tersebut akan terus berfungsi di masa depan.
+
+| Klien             | Dukungan sesi                                                                                                                                                                                                                           |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Hermes**        | Perbarui ke **v0.21.6 atau lebih baru**, yang mengirim header pada permintaan utama dan tambahan OpenCode ([PR #101864](https://github.com/NousResearch/hermes-agent/pull/101864)).                                                      |
+| **Claude Code**   | Go mengenali header sesi bawaannya. Pembungkus header khusus tidak diperlukan.                                                                                                                                                         |
+| **Codex**         | Go mengenali header sesi bawaannya. Beberapa versi dan penyiapan proxy masih menghilangkannya; pertahankan header sesi saat meneruskan permintaan.                                                                                     |
+| **ZCode**         | Go mengenali header sesi bawaannya. [Permintaan kami untuk `x-opencode-session`](https://github.com/zai-org/feedback/issues/492) masih terbuka, tetapi tidak lagi penting untuk mengirim header spesifik itu.                          |
+| **Pi**            | Build saat ini mengirim informasi sesi untuk OpenCode. Perbarui instalasi lama.                                                                                                                                                          |
+| **jcode**         | Perbarui ke **v0.81.6 atau lebih baru**, yang menyertakan [perbaikan header sesi](https://github.com/1jehuang/jcode/issues/1167).                                                                                                       |
+| **OpenClaw**      | Build saat ini mengirim `x-opencode-session` pada permintaan Go. Masuk melalui browser memerlukan **2026.11.7 atau lebih baru**.                                                                                                        |
+| **Kilo Code CLI** | Build yang berisi [PR #13752](https://github.com/Kilo-Org/kilocode/pull/13752) memulihkan header sesi OpenCode. Perbaikan ini mencakup CLI, bukan ekstensi VS Code. Lihat [issue #13723](https://github.com/Kilo-Org/kilocode/issues/13723). |
+| **MiMo Code**     | Perbarui ke **v0.1.16 atau lebih baru**, yang mengirim `x-opencode-session` pada permintaan Go ([PR #2655](https://github.com/XiaomiMiMo/MiMo-Code/pull/2655)).                                                                          |
+
+### Klien bermasalah yang diketahui
+
+Klien ini memiliki dukungan sesi yang hilang atau tidak lengkap pada versi yang kami selidiki. Laporan yang ditautkan
+melacak perbaikan dan solusi sementara.
+
+| Klien                   | Status dan pelacakan                                                                                                                                                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **DeepSeek Harness**    | Informasi sesi tiba di beberapa jalur model, tetapi hilang di jalur lain. Kami mengenali header bawaannya; pekerjaan tersisa adalah mengirimnya di semua adapter. [Diskusi #5495](https://github.com/deepseek-ai/deepseek-harness/discussions/5495). |
+| **GitHub Copilot Chat** | Dukungan header sesi otomatis diminta di [issue VS Code #334186](https://github.com/microsoft/vscode/issues/334186).                                                                                                                                  |
+| **Kimi Code**           | Permintaan header sesi di [issue #3506](https://github.com/MoonshotAI/kimi-code/issues/3506) ditutup karena tidak direncanakan.                                                                                                                      |
+
+## Batas penggunaan
+
+Model berbayar yang Anda pakai di Go berbagi satu tunjangan. Di Go Teams, setiap anggota memiliki tunjangannya sendiri
+di semua model.
+
+- **Batas 5 jam** adalah 20% dari tunjangan bulanan Anda. Jendelanya dimulai saat Anda pertama kali memakai tunjangan
+  dan berlangsung lima jam.
+- **Batas mingguan** adalah 50% dari tunjangan bulanan Anda. Batas ini disetel ulang pada Senin pukul 00:00 UTC.
+- **Tunjangan bulanan** Anda disetel ulang setiap bulan dalam siklus penagihan Anda.
+
+Beralih model mengambil dari tunjangan yang sama. Jika Anda mencapai batas, Anda dapat memakai model gratis atau
+mengaktifkan [Use balance](#usage-beyond-limits) untuk memakai saldo ruang kerja hingga tunjangan tersedia lagi.
+
+Setiap [batas bulanan](https://opencode.ai/console/go#limits) model menunjukkan berapa banyak penggunaan yang ditanggung
+paket Anda jika Anda hanya memakai model itu sepanjang bulan. Contohnya, penggunaan $1.50 pada model dengan batas $15
+memakai 10% tunjangan bulanan Anda. Begitu juga $6 pada model dengan batas $60. Respons Go melaporkan seberapa besar
+setiap permintaan dihitung di [`opencode.allowance`](/console/api/inference#cost).
+
+[Harga token](https://opencode.ai/console/go#pricing) dihitung per 1M token dan sama untuk Go, Go Plus, dan Go Teams.
+
+Model [keputusan](#decision-models) dan [embedding](#embedding-models) menggunakan harga daftar, tanpa diskon Go: batas
+bulanannya sesuai dengan yang Anda bayar, $10 di Go dan $40 di Go Plus. Di Go Teams nilainya $15, $5 lebih tinggi
+daripada Go seperti pada setiap model.
+
+**Beam Contributor:** Gratis. Tidak tersedia di Angola, Belarus, Kamboja, Tiongkok (termasuk Hong Kong dan Makau), Kuba,
+Republik Demokratik Kongo, Guinea Ekuatorial, Iran, Irak, Laos, Libya, Nigeria, Korea Utara, Rusia, Suriah, Turkmenistan,
+Uzbekistan, Venezuela, atau wilayah Krimea, Donetsk, dan Luhansk di Ukraina.
+
+**Muse Ember 1.1:** Ketersediaan terbatas pada wilayah yang diizinkan oleh Meta's
+[Geographic Use Policy](https://ai.developer.meta.com/legal/geographic-use-policy).
+
+### Perkiraan permintaan
+
+Halaman Go di Console [memperkirakan permintaan per 5 jam](https://opencode.ai/console/go#limits) untuk setiap model,
+berdasarkan pola penggunaan Go yang umum. Penggunaan sebenarnya dapat berbeda.
+
+Pantau penggunaan Anda saat ini di bawah **Go subscription** di [Console](https://opencode.ai/console) atau dengan
+[endpoint penggunaan](#usage).
+
+<Callout type="tip">Jika Anda mencapai batas penggunaan, Anda dapat terus memakai model gratis.</Callout>
+
+Batas penggunaan dapat berubah seiring kami belajar dari penggunaan awal dan masukan.
+
+---
+
+### Penggunaan di luar batas
+
+Jika Anda juga memiliki dana di saldo Console, Anda dapat mengaktifkan **Use balance** di halaman **Go subscription**.
+Saat diaktifkan, Go akan beralih ke [saldo bayar sesuai pemakaian](/console/models#pricing) setelah Anda mencapai batas
+penggunaan, bukan memblokir permintaan.
+
+Go Teams dimulai dengan **Use balance** aktif, dan Anda dapat menonaktifkannya atau mengaktifkannya lagi di halaman
+**Go subscription**.
+
+### Mengapa sebagian model memiliki penggunaan lebih rendah
+
+Dengan Go, penggunaan bulanan yang termasuk berbeda-beda menurut model.
+
+Untuk sebagian besar model, kami mewujudkannya melalui diskon massal dan kapasitas GPU yang dipesan. Kami lalu
+meneruskan penghematan itu kepada Anda sebagai penggunaan bulanan yang lebih tinggi.
+
+Untuk beberapa model, kami belum berkesempatan menegosiasikan diskon atau menghostingnya dengan biaya lebih rendah, baik
+karena modelnya baru maupun karena harga publiknya sudah didiskon.
+
+Untuk model ini, Anda tetap mendapatkan sedikit lebih banyak daripada jika membayar penyedia model secara langsung;
+itulah sebabnya penggunaan bulanan yang termasuk lebih rendah.
+
+## Endpoint
+
+Anda juga dapat mengakses model Go melalui API di `https://opencode.ai/inference/go`. Lihat
+[ID, jalur, dan paket AI SDK](https://opencode.ai/console/go#api) setiap model. Setiap model dicantumkan dengan API
+bawaannya, tetapi setiap model teks juga berfungsi melalui API lain, yang diterjemahkan oleh Console. Lihat
+[Base URL](/console/harnesses#base-urls) untuk kumpulan lengkapnya.
+
+Paket AI SDK ini untuk aplikasi yang memanggil Go secara langsung. Untuk memakai Go di OpenCode, hubungkan dengan
+`/connect` dan atur [model](/models) memakai format `opencode-go/<model-id>`:
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "opencode-go/kimi-k3",
+}
+```
+
+### Model
+
+Ambil daftar lengkap model yang tersedia dan metadatanya dari endpoint models:
+
+```bash
+curl https://opencode.ai/inference/go/v1/models
+```
+
+Lihat [API daftar model](/console/api/models) untuk setiap bidang dalam respons, termasuk batas penggunaan bulanan Go.
+
+### Model keputusan
+
+Model keputusan menjawab pertanyaan bertipe tentang suatu `state` alih-alih menghasilkan teks. Kirim permintaan
+System One yang sama seperti pada [model Console](/console/models#jev) ke
+`https://opencode.ai/inference/go/systemone/v1/systemone` dengan kunci Go Anda:
+
+```bash
+curl https://opencode.ai/inference/go/systemone/v1/systemone \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "jev-1.14",
+    "state": "My payments have failed for three days and I am losing sales.",
+    "questions": {
+      "is_urgent": {
+        "type": "noul",
+        "instructions": "Does this request require urgent attention?"
+      }
+    }
+  }'
+```
+
+| Model                               | Model ID            | Input  | Output | Cached Read | Cached Write |
+| ----------------------------------- | ------------------- | ------ | ------ | ----------- | ------------ |
+| Jev 1.16 (50% off)                  | jev-1.16            | ~~$0.042~~ $0.021 | Gratis   | -           | -            |
+| Jev 1.14                            | jev-1.14            | $0.042 | Gratis   | -           | -            |
+| Gemini Decision 1                   | gemini-decision-1   | $0.10  | Gratis   | -           | -            |
+| GPT 6 Luna Decision (≤ 272K tokens) | gpt-6-luna-decision | $0.10  | Gratis   | $0.01       | $0.125       |
+| GPT 6 Luna Decision (> 272K tokens) | gpt-6-luna-decision | $0.20  | Gratis   | $0.02       | $0.25        |
+
+**Jev 1.16:** Diskon 50% berlaku hingga 31 Desember 2026.
+
+- Harga dihitung per 1M token.
+- Permintaan dalam format Decisions OpenAI berfungsi di `https://opencode.ai/inference/go/openai/v1/decisions`.
+- Lihat [Jev](/console/models#jev) untuk jenis pertanyaan, dan
+  [GPT 6 Luna Decision dan Gemini Decision 1](/console/models#gpt-6-luna-decision-and-gemini-decision-1) untuk gambar,
+  audio, video, dan PDF di `state`.
+
+### Model embedding
+
+Model embedding mengubah teks menjadi vektor. Panggil di API Embeddings OpenAI di
+`https://opencode.ai/inference/go/openai/v1/embeddings` dengan kunci Go Anda:
+
+```bash
+curl https://opencode.ai/inference/go/openai/v1/embeddings \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "text-embedding-3-small",
+    "input": ["hello world", "goodbye"]
+  }'
+```
+
+| Model                  | Model ID               | Input |
+| ---------------------- | ---------------------- | ----- |
+| text-embedding-3-small | text-embedding-3-small | $0.02 |
+| Qwen3 Embedding 8B     | qwen3-embedding-8b     | $0.01 |
+| Gemini Embedding 2     | gemini-embedding-2     | $0.20 |
+
+- Harga dihitung per 1M token input.
+- Permintaan ini juga menerima `dimensions` dan `encoding_format`. Lihat
+  [Model embedding](/console/models#embedding-models).
+
+### Penggunaan
+
+Periksa seberapa banyak [batas penggunaan](#usage-limits) Anda yang telah terpakai, misalnya untuk menampilkannya di
+klien Anda sendiri:
+
+```bash
+curl https://opencode.ai/inference/go/v1/usage \
+  -H "Authorization: Bearer <token>"
+```
+
+Gunakan kunci yang sama dengan yang Anda pakai untuk Go. Di Go dan Go Plus, itu adalah
+[kunci API pribadi](/console/api#personal-api-keys) pelanggan atau [kunci akun layanan](/console/api#service-accounts).
+Di Go Teams, itu adalah kunci API pribadi anggota mana pun.
+
+Responsnya memiliki satu meter untuk setiap batas: `rolling` untuk batas 5 jam, `weekly`, dan `monthly`.
+
+```json
+{
+  "usage": {
+    "rolling": { "status": "ok", "percent": 30, "resetsAt": "2026-11-21T15:00:00.000Z" },
+    "weekly": { "status": "rate-limited", "percent": 100, "resetsAt": "2026-11-23T00:00:00.000Z" },
+    "monthly": { "status": "ok", "percent": 50, "resetsAt": "2026-12-01T00:00:00.000Z" }
+  }
+}
+```
+
+| Bidang     | Arti                                                                                                       |
+| ---------- | ---------------------------------------------------------------------------------------------------------- |
+| `status`   | `ok`, atau `rate-limited` setelah batasnya habis.                                                          |
+| `percent`  | Seberapa banyak batas yang terpakai, sebagai bilangan bulat dari `0` hingga `100`.                        |
+| `resetsAt` | Kapan batas disetel ulang, dalam ISO 8601. Sebelum jendela 5 jam dimulai, `rolling` disetel ulang lima jam dari sekarang. |
+
+Permintaan tanpa kunci yang valid mengembalikan HTTP `401`. Kunci yang tidak dicakup Go mengembalikan HTTP `403` dengan
+pesan yang menjelaskan alasannya, misalnya saat ruang kerja tidak memiliki langganan Go aktif.
+
+```json
+{ "type": "error", "error": { "type": "EntitlementError", "message": "OpenCode Go subscription required." } }
+```
+
+## Privasi
+
+Lihat apakah setiap model [melatih diri dengan data Anda](https://opencode.ai/console/go#privacy).
+
+| Model                      | Retensi data |
+| -------------------------- | ------------ |
+| Grok 4.7                   | 30 hari      |
+| GPT 6 Luna                 | 30 hari      |
+| GPT 5.6 Luna               | 30 hari      |
+| Claude Haiku 5.5           | 30 hari      |
+| Gemini 4 Argon             | 55 hari      |
+| GLM-5.3-Flash              | 0 hari       |
+| GLM-5.4                    | 0 hari       |
+| GLM-5.3                    | 0 hari       |
+| Kimi K3.2 Flash            | 0 hari       |
+| Kimi K3.1 Pro              | 0 hari       |
+| Kimi K3                    | 0 hari       |
+| LongCat 2.5                | 0 hari       |
+| MiMo-V2.6-Pro              | 0 hari       |
+| MiMo-V2.6-Flash            | 0 hari       |
+| Qwen4 Max                  | 0 hari       |
+| Qwen3.8 Max                | 0 hari       |
+| Qwen3.8 Flash              | 0 hari       |
+| Qwen3.7 Plus               | 0 hari       |
+| MiniMax M4                 | 0 hari       |
+| MiniMax M3.1 Flash         | 0 hari       |
+| MiniMax M3                 | 0 hari       |
+| Muse Ember 1.1             | 30 hari      |
+| DeepSeek V4.1 Flash 1214   | 0 hari\*     |
+| DeepSeek V4 Pro            | 0 hari\*     |
+| Hy4                        | 0 hari       |
+| Step 5                     | 0 hari       |
+| SubQ Savant 1.5            | 30 hari      |
+| SubQ Savant 1.4            | 30 hari      |
+| Beam Contributor           | 30 hari      |
+| Iceman Contributor Free    | Bukan ZDR    |
+| Hy4.1 flash                | 0 hari       |
+
+- **Grok 4.7:** ZDR menonaktifkan fitur API penting yang bergantung pada data tersimpan, termasuk Responses API yang
+  stateful, Files and Collections, dan Batch API. [Pelajari lebih lanjut](https://docs.x.ai/developers/faq/security#what-is-zero-data-retention-zdr).
+- **GPT 6 Luna / GPT 5.6 Luna:** Log pemantauan penyalahgunaan dibuat untuk semua penggunaan fitur API dan disimpan hingga
+  30 hari. [Pelajari lebih lanjut](https://developers.openai.com/api/docs/guides/your-data#data-retention-controls-for-abuse-monitoring).
+- **Claude Haiku 5.5:** Permintaan disimpan selama 30 hari sesuai [Kebijakan Data Anthropic](https://docs.anthropic.com/en/docs/claude-code/data-usage).
+- **Gemini 4 Argon:** Permintaan disimpan hingga 55 hari untuk pemantauan penyalahgunaan sesuai [Ketentuan Gemini API Google](https://ai.google.dev/gemini-api/terms).
+- **Muse Ember 1.1:** Tidak ada pelatihan data: prompt dan penyelesaian Anda tidak dipakai untuk melatih model. Data
+  disimpan selama 30 hari. Ketersediaan terbatas pada wilayah yang diizinkan oleh [Geographic Use Policy](https://ai.developer.meta.com/legal/geographic-use-policy) Meta.
+- **SubQ Savant 1.5 / SubQ Savant 1.4:** Tidak ada pelatihan data: prompt dan penyelesaian Anda tidak dipakai untuk
+  melatih model. Data disimpan selama 30 hari; konten yang ditandai untuk tinjauan keamanan dapat disimpan lebih lama.
+- **Iceman Contributor Free:** Gratis untuk waktu terbatas sebagai imbalan izin memakai prompt dan penyelesaian Anda
+  untuk meningkatkan model.
+- **Beam Contributor:** Gratis sebagai imbalan izin memakai prompt dan penyelesaian Anda untuk melatih model. Data
+  disimpan selama 30 hari sesuai [Ketentuan Layanan Reflection](https://reflection.ai/legal/commercial-terms-of-service).
+- **LongCat 2.5:** Dihosting di Tiongkok. Memerlukan wilayah **Global** di pengaturan privasi ruang kerja Anda.
+- **DeepSeek:** Perjanjian ZDR diperbarui setiap bulan. Perjanjian saat ini berlaku hingga 31 Desember 2026.
+
+## Latar belakang
+
+Model terbuka telah menjadi sangat baik. Kini performanya mendekati model proprietary untuk tugas pengodean. Karena
+banyak penyedia dapat melayaninya secara kompetitif, model tersebut biasanya jauh lebih murah.
+
+Namun, mendapatkan akses yang andal dan berlaten rendah ke model tersebut bisa sulit. Kualitas dan ketersediaan
+penyedia berbeda-beda.
+
+<Callout type="tip">Kami menguji sekelompok model dan penyedia terpilih yang bekerja baik dengan OpenCode.</Callout>
+
+Untuk mengatasi ini, kami melakukan beberapa hal:
+
+1. Kami menguji sekelompok model terbuka terpilih dan berbicara dengan timnya tentang cara terbaik menjalankannya.
+2. Kami bekerja sama dengan beberapa penyedia untuk memastikan model ini dilayani dengan benar.
+3. Kami membenchmark kombinasi model/penyedia dan menyusun daftar yang kami rasa layak direkomendasikan.
+
+Go, Go Plus, dan Go Teams semuanya menyediakan akses ke model ini; pilih paket yang sesuai dengan seberapa banyak Anda
+memakainya, atau Go Teams untuk mencakup seluruh tim Anda.
+
+## Tujuan
+
+Kami membuat OpenCode Go untuk:
+
+1. Membuat pengodean AI **dapat diakses** lebih banyak orang dengan langganan berbiaya rendah.
+2. Menyediakan akses **andal** ke model pengodean terbuka terbaik.
+3. Mengurasi model yang **diuji dan dibenchmark** untuk penggunaan agen pengodean.
+4. Tidak memiliki **keterikatan** dengan mengizinkan Anda memakai penyedia lain apa pun bersama OpenCode juga.

@@ -1,0 +1,329 @@
+---
+title: "API kebijakan anggaran"
+description: "Daftar, buat, ganti, dan hapus kebijakan anggaran ruang kerja dari skrip dan agen melalui API Console v2."
+---
+
+Kebijakan anggaran memasangkan audiens dengan batas belanja yang berlaku untuknya. `GET` dan `POST` memakai satu jalur, dan `PUT` serta
+`DELETE` memakai ID kebijakan, sehingga skrip dapat menetapkan batas belanja tanpa membuka Console.
+
+```bash
+curl --fail-with-body "https://opencode.ai/console/api/v2/budget-policies" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+| Metode   | Jalur                          | Cakupan wajib   | Fungsinya                                            |
+| -------- | ------------------------------ | --------------- | ---------------------------------------------------- |
+| `GET`    | `/api/v2/budget-policies`      | `budgets:read`  | [Mendaftar kebijakan anggaran](#list-budget-policies). |
+| `POST`   | `/api/v2/budget-policies`      | `budgets:write` | [Membuat kebijakan](#create-a-policy).               |
+| `PUT`    | `/api/v2/budget-policies/{id}` | `budgets:write` | [Mengganti anggaran kebijakan](#replace-budgets).     |
+| `DELETE` | `/api/v2/budget-policies/{id}` | `budgets:write` | [Menghapus kebijakan atau anggarannya](#delete-a-policy). |
+
+## Autentikasi
+
+Kirim [kunci API](/console/api#api-keys) sebagai token bearer. Kunci bertindak di ruang kerja tempat kunci dibuat.
+
+```text
+Authorization: Bearer oc_sk_...
+```
+
+Membuat daftar memerlukan **Spend limits › Read** (`budgets:read`). Pembuatan, penggantian, dan penghapusan memerlukan **Spend limits › Write**
+(`budgets:write`), yang mencakup izin baca.
+
+| Izin            | Cakupan yang dimiliki                              |
+| --------------- | -------------------------------------------------- |
+| **Full access** | `budgets:read` dan `budgets:write`                  |
+| **Read only**   | `budgets:read`                                     |
+| **Custom**      | **Spend limits** pada **Read** atau **Write**       |
+| **Models only** | Tidak memiliki keduanya, sehingga setiap permintaan di sini mengembalikan `403` |
+
+**Full access** mencakup **Spend limits › Write**, berbeda dengan penulisan anggota di [Management API](/console/api/management).
+
+Endpoint ini menerima [kunci akun layanan](/console/api#service-accounts), atau [kunci API pribadi](/console/api#personal-api-keys) pemilik atau admin,
+atau sesi browser, dengan cakupan anggaran yang diperlukan. Kunci anggota biasa
+mengembalikan `403`.
+
+## Hanya anggaran
+
+API ini hanya mengubah aturan anggaran, dan kebijakan juga dapat berisi jenis aturan lain. Penggantian mempertahankan aturan tersebut dan menulis
+anggaran yang Anda kirim di sampingnya, sehingga draf yang membawa jenis aturan lain mengembalikan `403`. Kebijakan dengan aturan
+non-anggaran juga tidak dapat mengubah audiensnya di sini, dan mengembalikan `403`.
+
+Kunci akun layanan tidak dapat membuat, memperbarui, atau menghapus kebijakan yang audiensnya mencakup akun layanan itu sendiri,
+termasuk kebijakan `workspace` apa pun. Console memeriksa audiens tersimpan dan audiens yang Anda kirim, sehingga mempersempit
+audiens tidak dapat mengakalinya.
+
+## Audiens
+
+Kebijakan berlaku untuk satu audiens, dan satu ruang kerja menyimpan satu kebijakan untuk setiap audiens. `audience.mode` memilih siapa yang dicakup.
+
+| `mode`                    | Field lain          | Mencakup                                                 |
+| ------------------------- | ------------------- | -------------------------------------------------------- |
+| `workspace`               | Tidak ada           | Semua anggota dan akun layanan, digabung ke dalam satu anggaran. |
+| `everyone`                | Tidak ada           | Semua anggota. Akun layanan tidak pernah dicakup.        |
+| `only`                    | `tags`              | Anggota yang memiliki salah satu tag.                   |
+| `except`                  | `tags`              | Semua anggota kecuali yang memiliki salah satu tag.      |
+| `members`                 | `userIDs`           | Anggota yang Anda sebutkan.                              |
+| `except-members`          | `userIDs`           | Semua anggota kecuali yang Anda sebutkan.                |
+| `all-service-accounts`    | Tidak ada           | Semua akun layanan.                                      |
+| `service-accounts`        | `serviceAccountIDs` | Akun layanan yang Anda sebutkan.                         |
+| `except-service-accounts` | `serviceAccountIDs` | Semua akun layanan kecuali yang Anda sebutkan.           |
+
+`tags` berisi 1 sampai 200 tag unik, masing-masing 1 sampai 32 karakter berupa huruf kecil, angka, `_`, dan `-`, diawali
+huruf atau angka. `userIDs` dan `serviceAccountIDs` berisi 1 sampai 500 ID unik.
+
+```json
+{ "mode": "only", "tags": ["platform", "contractors"] }
+```
+
+Kebijakan yang mencakup seluruh ruang kerja mengharuskan setiap aturan memakai `"scope": "combined"`, karena anggota dan akun
+layanannya berbagi satu batas.
+
+## Aturan anggaran
+
+`kind` sebuah aturan adalah `budget`. Field lainnya menyatakan berapa banyak yang diizinkan dan apa yang dihitung. Kebijakan berisi 1 sampai 20
+aturan. Array `rules` yang kosong mengembalikan `400`; gunakan `DELETE` untuk menghapus semua anggaran. Pada kebijakan dengan aturan non-anggaran,
+aturan tersebut ikut dihitung dalam batas 20.
+
+| Field          | Wajib    | Nilai                                                                                                        |
+| -------------- | -------- | ------------------------------------------------------------------------------------------------------------ |
+| `kind`         | Ya       | `budget`.                                                                                                    |
+| `limitDollars` | Ya       | Batas dalam dolar AS, `0` atau lebih, dengan paling banyak dua angka desimal. Batas `0` memblokir semua belanja yang dihitung. |
+| `period`       | Ya       | `month` atau `day`. Belanja dihitung selama bulan atau hari kalender UTC dan diatur ulang saat periode berikutnya dimulai. |
+| `scope`        | Ya       | `each` untuk batas per anggota atau akun layanan, atau `combined` untuk satu batas yang digabung di seluruh audiens. |
+| `per`          | Tidak    | `set` (default) membatasi belanja yang cocok secara keseluruhan; `model` memberi setiap model yang cocok batasnya sendiri. |
+| `selector`     | Ya       | Belanja mana yang dihitung, dijelaskan di bawah.                                                             |
+| `id`           | Tidak    | ID aturan yang sudah ada, untuk mengubah aturan tersebut alih-alih menambah aturan baru.                     |
+| `note`         | Tidak    | Alasan aturan ada, maksimal 500 karakter.                                                                    |
+| `endsAt`       | Tidak    | Kapan aturan berhenti berlaku, sebagai tanggal atau instan ISO 8601. Tanggal tanpa waktu berlaku sampai akhir hari UTC tersebut. |
+
+Tanggal akhir harus di masa depan. Catatan dan tanggal akhir belum tersedia di setiap ruang kerja; permintaan yang mengirim
+salah satunya di tempat yang belum tersedia mengembalikan `400`.
+
+`selector` mempersempit belanja yang dihitung anggaran. Selector kosong mencakup semua belanja saat `per` bernilai `set`, atau membatasi setiap
+model secara individual saat `per` bernilai `model`. Semua field-nya digabungkan: model harus cocok dengan setiap field yang Anda tetapkan.
+
+| Field                 | Wajib    | Nilai                                                                               |
+| --------------------- | -------- | ----------------------------------------------------------------------------------- |
+| `includeUnknownPrice` | Ya       | Apakah model tanpa harga yang diketahui dihitung saat `inputPriceAtLeast` ditetapkan. |
+| `vendors`             | Tidak    | 1 sampai 50 ID vendor, misalnya `anthropic` atau `openai`.                          |
+| `inputPriceAtLeast`   | Tidak    | Harga dalam dolar AS per juta token input. Model dengan harga di bawahnya tidak dihitung. |
+| `models`              | Tidak    | 1 sampai 1000 model yang dilayani ruang kerja, masing-masing berupa `connectionID` dan `modelID`. |
+
+Batas harian untuk satu model:
+
+```json
+{
+  "kind": "budget",
+  "limitDollars": 25,
+  "period": "day",
+  "scope": "combined",
+  "per": "model",
+  "selector": {
+    "includeUnknownPrice": false,
+    "models": [{ "connectionID": "conn_01JD8Z4Q2W7N3K5M6P9R0S1T2V", "modelID": "claude-sonnet-5-5" }]
+  }
+}
+```
+
+## Daftar kebijakan anggaran
+
+`GET https://opencode.ai/console/api/v2/budget-policies` mengembalikan setiap kebijakan yang memiliki setidaknya satu aturan anggaran, dalam
+urutan kebijakan dibuat. Endpoint ini memerlukan `budgets:read`.
+
+```bash
+curl --fail-with-body "https://opencode.ai/console/api/v2/budget-policies" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+```json
+[
+  {
+    "id": "policy_9f2b1c44-7a3e-4f5d-8b6e-1c2d3e4f5a6b",
+    "audience": { "mode": "only", "tags": ["platform"] },
+    "rules": [
+      {
+        "id": "rule_4d7c2a90-1b2e-4c5f-9a8d-0e1f2a3b4c5d",
+        "kind": "budget",
+        "limitDollars": 250,
+        "period": "month",
+        "scope": "each",
+        "per": "set",
+        "selector": { "includeUnknownPrice": false }
+      }
+    ],
+    "createdAt": "2026-12-11T09:14:02.881Z",
+    "updatedAt": "2026-12-11T09:14:02.881Z"
+  }
+]
+```
+
+Setiap kebijakan hanya menampilkan aturan anggarannya. Kebijakan yang juga memiliki aturan model, alat, atau aturan lain muncul di sini tanpa aturan
+tersebut, dan kebijakan tanpa anggaran tidak muncul sama sekali. Respons menulis `createdAt` dan `updatedAt` sebagai instan ISO 8601,
+dan aturan membawa `note` serta `endsAt` hanya saat keduanya ditetapkan. Aturan yang melewati `endsAt` tetap muncul di sini.
+
+## Buat kebijakan
+
+`POST https://opencode.ai/console/api/v2/budget-policies` membuat kebijakan untuk audiens yang belum memilikinya dan mengembalikannya
+dengan `200`. Endpoint ini memerlukan `budgets:write`.
+
+```bash
+curl --fail-with-body --request POST "https://opencode.ai/console/api/v2/budget-policies" \
+  --header "Authorization: Bearer oc_sk_..." \
+  --header "Content-Type: application/json" \
+  --data '{
+    "audience": { "mode": "only", "tags": ["platform"] },
+    "rules": [
+      {
+        "kind": "budget",
+        "limitDollars": 250,
+        "period": "month",
+        "scope": "each",
+        "per": "set",
+        "selector": { "includeUnknownPrice": false }
+      }
+    ]
+  }'
+```
+
+```json
+{
+  "id": "policy_9f2b1c44-7a3e-4f5d-8b6e-1c2d3e4f5a6b",
+  "audience": { "mode": "only", "tags": ["platform"] },
+  "rules": [
+    {
+      "id": "rule_4d7c2a90-1b2e-4c5f-9a8d-0e1f2a3b4c5d",
+      "kind": "budget",
+      "limitDollars": 250,
+      "period": "month",
+      "scope": "each",
+      "per": "set",
+      "selector": { "includeUnknownPrice": false }
+    }
+  ],
+  "createdAt": "2026-12-11T09:14:02.881Z",
+  "updatedAt": "2026-12-11T09:14:02.881Z"
+}
+```
+
+Setiap aturan baru mendapat ID yang dibuat otomatis, jadi jangan kirim `id`: operasi buat tidak memiliki aturan untuk diubah, dan mengirimnya mengembalikan `400`. Audiens
+yang sudah memiliki kebijakan juga mengembalikan `400`, karena satu kebijakan mencakup setiap audiens. `GET` menghilangkan kebijakan
+yang tidak memiliki aturan anggaran, jadi bila hal itu terjadi pada audiens yang kebijakannya hanya berisi aturan lain, cari ID kebijakan
+di Console dan gunakan `PUT` untuk mengganti anggarannya.
+
+## Ganti anggaran
+
+`PUT https://opencode.ai/console/api/v2/budget-policies/{id}` mengganti aturan anggaran kebijakan dengan aturan yang Anda kirim
+dan mengembalikan kebijakan tersebut. Endpoint ini memerlukan `budgets:write`.
+
+```bash
+curl --fail-with-body --request PUT "https://opencode.ai/console/api/v2/budget-policies/policy_9f2b1c44-7a3e-4f5d-8b6e-1c2d3e4f5a6b" \
+  --header "Authorization: Bearer oc_sk_..." \
+  --header "Content-Type: application/json" \
+  --data '{
+    "audience": { "mode": "only", "tags": ["platform"] },
+    "rules": [
+      {
+        "id": "rule_4d7c2a90-1b2e-4c5f-9a8d-0e1f2a3b4c5d",
+        "kind": "budget",
+        "limitDollars": 300,
+        "period": "month",
+        "scope": "each",
+        "per": "set",
+        "selector": { "includeUnknownPrice": false }
+      },
+      {
+        "kind": "budget",
+        "limitDollars": 40,
+        "period": "day",
+        "scope": "combined",
+        "per": "set",
+        "selector": { "vendors": ["anthropic"], "includeUnknownPrice": false }
+      }
+    ]
+  }'
+```
+
+Respons berisi seluruh kebijakan, seperti yang dikembalikan operasi buat:
+
+```json
+{
+  "id": "policy_9f2b1c44-7a3e-4f5d-8b6e-1c2d3e4f5a6b",
+  "audience": { "mode": "only", "tags": ["platform"] },
+  "rules": [
+    {
+      "id": "rule_4d7c2a90-1b2e-4c5f-9a8d-0e1f2a3b4c5d",
+      "kind": "budget",
+      "limitDollars": 300,
+      "period": "month",
+      "scope": "each",
+      "per": "set",
+      "selector": { "includeUnknownPrice": false }
+    },
+    {
+      "id": "rule_6b1e9c03-5d2f-4a7b-8c9d-2e3f4a5b6c7d",
+      "kind": "budget",
+      "limitDollars": 40,
+      "period": "day",
+      "scope": "combined",
+      "per": "set",
+      "selector": { "vendors": ["anthropic"], "includeUnknownPrice": false }
+    }
+  ],
+  "createdAt": "2026-12-11T09:14:02.881Z",
+  "updatedAt": "2026-12-11T10:02:41.207Z"
+}
+```
+
+- Kirim setiap anggaran yang seharusnya menjadi isi akhir kebijakan. Aturan yang Anda kirim dengan `id` diubah di tempat dan mempertahankan
+  belanjanya; aturan tanpa ID ditambahkan; anggaran yang tidak Anda sertakan dihapus.
+- Anggaran dapat mengubah jumlahnya dengan ID yang sama, tetapi tidak `period`-nya: belanja harian dan bulanan dihitung
+  terpisah, sehingga menggantinya mengembalikan `400`. Hapus aturan dan tambahkan jenis lainnya.
+- Anggaran harian yang mengubah audiens, `selector`-nya, atau apakah ia menghitung semua belanja akan dimulai ulang dengan ID baru, karena
+  belanjanya tidak dapat dihitung ulang. Respons membawa ID baru tersebut.
+- Menghilangkan `note` atau `endsAt` pada aturan yang dikirim dengan `id` mempertahankan nilai tersimpan. Memberikan `null`, atau `note` kosong,
+  menghapusnya.
+- Audiens disimpan bersama anggaran, sehingga kebijakan tanpa aturan non-anggaran dapat pindah ke audiens lain dalam
+  panggilan yang sama. Audiens yang sudah memiliki kebijakan mengembalikan `400`.
+- ID aturan yang bukan milik kebijakan ini mengembalikan `400`. ID kebijakan yang tidak dikenal mengembalikan `404`.
+
+## Hapus kebijakan
+
+`DELETE https://opencode.ai/console/api/v2/budget-policies/{id}` mengembalikan `204 No Content`. Endpoint ini memerlukan `budgets:write`.
+
+```bash
+curl --fail-with-body --request DELETE "https://opencode.ai/console/api/v2/budget-policies/policy_9f2b1c44-7a3e-4f5d-8b6e-1c2d3e4f5a6b" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+Kebijakan yang hanya berisi anggaran dihapus bersama aturannya. Kebijakan yang juga memiliki aturan non-anggaran mempertahankan kebijakan dan
+aturan tersebut, serta hanya kehilangan anggarannya; ini adalah cara menghapus semua anggaran dari kebijakan campuran. ID kebijakan yang tidak dikenal
+mengembalikan `404`.
+
+## Batas
+
+- Permintaan dihitung terhadap batas API Console sebesar 300 permintaan per menit untuk setiap anggota atau akun layanan, yang juga
+  dibagi dengan endpoint Console lainnya.
+- Penulisan tidak memakai versi: saat dua skrip menulis kebijakan yang sama, keduanya berhasil dan yang terakhir menang. Baca ulang
+  kebijakan sebelum menulisnya jika lebih dari satu skrip dapat mengubahnya.
+- Anggaran bulanan yang baru atau diubah menghitung belanja bulan ini sejauh ini. Anggaran harian menghitung sejak disimpan (atau
+  dimulai ulang). Perubahan dapat memerlukan waktu hingga satu menit untuk diterapkan.
+
+## Error
+
+Bercabanglah berdasarkan kode status. Body kegagalan bukan amplop `{ error }` milik Management API. Pengecualiannya adalah
+`403 missing_scope`, yang membawa amplop tersebut dengan `details.required_scope` yang menyebut cakupan yang perlu diaktifkan.
+
+| Status | Arti                                                                                                                                                                                                                                                                                                        |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | Body JSON tidak dapat didekode, sebuah field gagal melewati pemeriksaan di atas, batas tidak dalam satuan sen bulat, array `rules` kosong atau lebih dari 20, audiens sudah memiliki kebijakan, ID aturan milik kebijakan lain, anggaran diubah antara harian dan bulanan, atau anggota atau akun layanan yang disebutkan tidak ada di ruang kerja. |
+| `401`  | Tidak ada kredensial, atau kunci tidak valid, dicabut, atau kedaluwarsa.                                                                                                                                                                                                                                 |
+| `403`  | Kunci tidak memiliki cakupan anggaran yang diperlukan, pemanggil bukan pemilik atau admin, ruang kerja menerapkan SSO, kunci berada di luar daftar IP yang diizinkan, kebijakan kunci akun layanan mencakup akun layanan itu sendiri, atau draf melanggar aturan khusus anggaran di atas.                    |
+| `404`  | Tidak ada kebijakan dengan ID tersebut.                                                                                                                                                                                                                                                                         |
+| `429`  | Melebihi batas laju. Coba lagi setelah jumlah detik di header `Retry-After`.                                                                                                                                                                                                                                      |
+| `500`  | Console tidak dapat menerapkan perubahan. Coba lagi, dan laporkan jika terus gagal.                                                                                                                                                                                                                            |
+| `503`  | Gangguan sementara. Coba lagi setelah jumlah detik di header `Retry-After`.                                                                                                                                                                                                                                       |
+
+## Endpoint anggaran anggota yang sudah tidak dipakai
+
+`/api/v1/budgets/members` dan `/api/v2/budgets/members` sudah tidak dipakai dan sedang dihapus. Keduanya mengembalikan `403` kecuali
+OpenCode mengaktifkannya untuk ruang kerja. Gunakan `/api/v2/budget-policies` sebagai gantinya.

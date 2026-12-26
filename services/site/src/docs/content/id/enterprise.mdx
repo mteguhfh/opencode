@@ -1,0 +1,677 @@
+---
+title: "Enterprise"
+description: "Kendalikan model, penyedia, dan integrasi yang dapat dipakai orang di organisasi Anda di OpenCode."
+---
+
+Gunakan [kebijakan](/policies) untuk mengendalikan apa yang boleh dipakai OpenCode di mesin organisasi Anda. Letakkan
+kebijakan tersebut di konfigurasi terkelola agar pengguna dan proyek tidak dapat mengubahnya.
+
+## Terapkan
+
+Letakkan kebijakan di berkas konfigurasi sistem:
+
+| Platform | Berkas                                               |
+| -------- | ----------------------------------------------------- |
+| macOS    | `/Library/Application Support/opencode/opencode.json` |
+| Linux    | `/etc/opencode/opencode.json`                         |
+| Windows  | `C:\ProgramData\opencode\opencode.json`               |
+
+Di macOS, Anda juga dapat menerapkannya dengan MDM sebagai preferensi terkelola untuk domain `ai.opencode.managed`. Di
+Windows, terapkan dengan Intune atau Group Policy sebagai nilai string `Config` dari
+`HKLM\SOFTWARE\Policies\opencode` sebagai gantinya: hanya administrator yang dapat mengubahnya, sedangkan pengguna mana
+pun dapat menulis ke `C:\ProgramData\opencode` kecuali Anda membatasi izinnya. Lihat [lokasi konfigurasi](/config#locations).
+
+```jsonc title="/etc/opencode/opencode.json"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "policies": [{ "action": "integration.use", "resource": "opencode", "effect": "deny" }],
+}
+```
+
+Kebijakan dalam berkas ini lebih tinggi daripada konfigurasi pengguna dan proyek, jadi pengguna atau repositori tidak
+dapat mengizinkan sesuatu yang Anda tolak. Lihat [prioritas](/policies#precedence).
+
+## Blokir model gratis
+
+Tolak tingkat gratis tanpa login. Semua hal lain tetap berfungsi, dan orang dapat menghubungkan penyedia serta akun
+mereka sendiri.
+
+```jsonc
+{
+  "policies": [{ "action": "integration.use", "resource": "opencode", "effect": "deny" }],
+}
+```
+
+Tingkat gratis adalah integrasi `opencode` tanpa akun. Akun Console yang sudah masuk adalah `opencode#<account>`, jadi
+pernyataan ini tidak memengaruhinya.
+
+Ruang kerja Console juga dapat menawarkan model gratis. Untuk memblokirnya:
+
+- Di ruang kerja Anda sendiri, nonaktifkan **Free models** di tab Models Console. Lihat
+  [model OpenCode](/console/providers#opencode-models).
+- Untuk menyembunyikan model gratis di setiap akun, atur `OPENCODE_DISABLE_FREE_MODELS=1` pada layanan OpenCode. Lihat
+  [model gratis](/models#free-models).
+
+## Wajibkan ruang kerja Console Anda
+
+Izinkan hanya ruang kerja Console organisasi Anda. Tidak ada hal lain yang dapat dihubungkan atau dipakai.
+
+```jsonc
+{
+  "policies": [
+    { "action": "integration.connect", "resource": "*", "effect": "deny" },
+    { "action": "integration.connect", "resource": "opencode", "effect": "allow" },
+    { "action": "integration.use", "resource": "*", "effect": "deny" },
+    { "action": "integration.use", "resource": "opencode#org_01M3CAP8H43Z49CER6NT0Y3ZF1", "effect": "allow" },
+  ],
+}
+```
+
+- `/connect` hanya mencantumkan OpenCode Console, sehingga orang dapat masuk.
+- Hanya ruang kerja Anda yang berfungsi. Tingkat gratis, akun Console pribadi, organisasi lain, kunci API dari variabel
+  lingkungan, dan penyedia dari `opencode.json` diblokir.
+- Model, server MCP, dan pencarian web ruang kerja Anda berfungsi. Ubah di Console tanpa menerapkan ulang kebijakan.
+
+Ganti `org_01M3CAP8H43Z49CER6NT0Y3ZF1` dengan ID organisasi ruang kerja Anda. Untuk memblokir model gratis di ruang
+kerja juga, nonaktifkan **Free models** di Console.
+
+## Izinkan hanya penyedia yang disetujui
+
+Tolak semua penyedia, lalu izinkan yang Anda setujui. Contoh ini hanya mengizinkan gateway internal yang kompatibel
+dengan OpenAI.
+
+```jsonc
+{
+  "providers": {
+    "company-ai": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "https://ai.company.example/v1" },
+    },
+  },
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "company-ai", "effect": "allow" },
+  ],
+}
+```
+
+Penyedia yang ditolak dihapus bahkan saat seseorang memiliki kredensial untuknya. Lihat [penyedia](/policies#providers).
+
+## Sajikan konfigurasi dari domain Anda
+
+Kirim OpenCode setiap pengembang melalui gateway AI internal perusahaan Anda, tanpa OpenCode Console. Sediakan manifest
+di `https://<company>/.well-known/opencode`, dan setiap pengembang masuk sekali.
+
+```bash
+opencode auth login https://ai.company.example
+```
+
+OpenCode mengambil manifest, menjalankan perintah login-nya, dan menyimpan output perintah sebagai kredensial
+pengembang. Selama mereka masuk, konfigurasi yang dikirim manifest berlaku di mesin mereka.
+
+### Manifest
+
+Sajikan manifest sebagai JSON dengan status 200.
+
+```json title="https://ai.company.example/.well-known/opencode"
+{
+  "auth": {
+    "command": ["company-ai", "token"],
+    "env": "COMPANY_AI_KEY"
+  },
+  "config": {
+    "model": "company/coder"
+  },
+  "remote_config": {
+    "url": "https://ai.company.example/opencode.json",
+    "headers": { "Authorization": "Bearer {env:COMPANY_AI_KEY}" }
+  }
+}
+```
+
+| Bidang                  | Tujuan                                                                                    |
+| ----------------------- | ----------------------------------------------------------------------------------------- |
+| `auth.command`          | Wajib. Program dan argumen yang mencetak kredensial pengembang.                           |
+| `auth.env`              | Wajib. Nama yang direferensikan `{env:NAME}` untuk kredensial.                            |
+| `config`                | Konfigurasi OpenCode, dalam format yang sama dengan `opencode.json`.                      |
+| `remote_config.url`     | URL yang mengembalikan konfigurasi OpenCode, baik langsung maupun sebagai `{ "config": { ... } }`. |
+| `remote_config.headers` | Header yang dikirim dengan permintaan tersebut.                                           |
+
+Saat `config` dan `remote_config` keduanya diatur, konfigurasi jarak jauh menimpa pengaturan yang cocok. Manifest tanpa
+`auth` ditolak, dan `opencode auth login` gagal dengan `No authentication method found`.
+
+Manifest bersifat publik, jadi siapa pun dapat membaca `config`. Sebagian besar penyiapan hanya memerlukan `config`,
+karena URL gateway dan kebijakan bukan rahasia dan `{env:NAME}` mengisi kredensial setiap pengembang. Gunakan
+`remote_config` saat konfigurasinya sendiri bersifat privat atau berbeda per pengembang atau tim, karena URL dan
+header-nya dapat membawa kredensial pengembang.
+
+Manifest dan konfigurasi jarak jauh mengubah konfigurasi OpenCode di setiap mesin yang masuk, dan `remote_config` dapat
+mengirim kredensial ke URL-nya. Sajikan keduanya melalui HTTPS dari server yang Anda kendalikan.
+
+### Kredensial
+
+OpenCode menjalankan `auth.command` secara langsung, tanpa shell atau terminal, jadi perintah tidak dapat meminta input.
+
+- Output standarnya, setelah dipangkas, menjadi kredensial.
+- Kesalahan standarnya ditampilkan kepada pengembang saat perintah berjalan.
+- Kode keluar bukan nol, output kosong, atau waktu jalan lebih dari 10 menit menggagalkan login.
+
+Setiap `{env:NAME}` yang namanya cocok dengan `auth.env` mengarah ke kredensial, di `remote_config` dan di kedua
+konfigurasi. Gunakan untuk kunci penyedia.
+
+```jsonc
+{
+  "providers": {
+    "company": {
+      "settings": { "apiKey": "{env:COMPANY_AI_KEY}" },
+    },
+  },
+}
+```
+
+OpenCode menyimpan kredensial sekali dan tidak menjalankan perintahnya lagi. Saat kunci kedaluwarsa, pengembang
+menjalankan `opencode auth login` lagi.
+
+### Perilaku
+
+- Konfigurasi hanya berlaku selama pengembang masuk. `opencode auth logout https://ai.company.example` menghapusnya,
+  dan konfigurasi kembali pada pengambilan sukses pertama setelah mereka masuk lagi. Tanpa terminal interaktif, berikan
+  juga label atau ID kredensial akun dari `opencode auth list`.
+- OpenCode mengambil konfigurasi jarak jauh setelah setiap login, dan mengambil manifest serta konfigurasi jarak jauh
+  lagi kira-kira setiap 10 menit.
+- Jika penyegaran gagal, konfigurasi terakhir yang diselesaikan OpenCode tetap berlaku.
+- Jika manifest tidak dapat dijangkau, OpenCode memakai manifest terakhir yang diambilnya, bahkan setelah mulai ulang.
+
+Pengaturan Anda lebih rendah daripada pengaturan pengembang sendiri, dan kebijakan Anda lebih tinggi daripada kebijakan
+mereka.
+
+- Konfigurasi pengguna dan proyek menimpa pengaturan Anda, tetapi tidak dapat mencabut kebijakan Anda.
+- Konfigurasi terkelola menimpa pengaturan Anda, dan kebijakannya lebih tinggi daripada kebijakan Anda.
+
+Untuk menjadikan gateway Anda satu-satunya pilihan, gabungkan endpoint dengan kebijakan terkelola. ID integrasi adalah
+URL tempat pengembang masuk.
+
+```jsonc title="/etc/opencode/opencode.json"
+{
+  "policies": [
+    { "action": "integration.connect", "resource": "*", "effect": "deny" },
+    { "action": "integration.connect", "resource": "https://ai.company.example", "effect": "allow" },
+    { "action": "integration.use", "resource": "*", "effect": "deny" },
+    { "action": "integration.use", "resource": "https://ai.company.example", "effect": "allow" },
+  ],
+}
+```
+
+### Konfigurasi terkelola atau endpoint
+
+|             | Konfigurasi terkelola                 | Endpoint well-known                       |
+| ----------- | ------------------------------------- | ----------------------------------------- |
+| Pengiriman  | Berkas atau profil MDM di setiap mesin | HTTPS dari domain Anda                    |
+| Pembaruan   | Terapkan ulang ke setiap mesin        | Diambil dalam sekitar 10 menit            |
+| Kredensial  | Pengembang membawa miliknya sendiri   | Milik setiap pengembang, dari perintah login Anda |
+| Penegakan   | Pengguna tidak dapat mengubah atau menghapusnya | Berlaku selama pengembang masuk  |
+
+Gunakan konfigurasi terkelola untuk aturan yang harus dipatuhi setiap mesin, dan endpoint untuk membagikan pengaturan
+gateway serta kunci per pengembang dari satu tempat.
+
+### Contoh
+
+Manifest ini mengirim OpenCode melalui gateway internal perusahaan yang kompatibel dengan OpenAI di `ai.company.example`.
+`company-ai token` mewakili alat Anda sendiri yang memasukkan pengembang dan mencetak kunci mereka.
+
+```json title="https://ai.company.example/.well-known/opencode"
+{
+  "auth": {
+    "command": ["company-ai", "token"],
+    "env": "COMPANY_AI_KEY"
+  },
+  "config": {
+    "model": "company/coder",
+    "providers": {
+      "company": {
+        "name": "Company AI",
+        "package": "@opencode/ai/providers/openai-compatible",
+        "settings": {
+          "baseURL": "https://ai.company.example/v1",
+          "apiKey": "{env:COMPANY_AI_KEY}"
+        },
+        "models": {
+          "coder": { "name": "Coder" },
+          "fast": { "name": "Fast" }
+        }
+      }
+    },
+    "policies": [
+      { "action": "provider.use", "resource": "*", "effect": "deny" },
+      { "action": "provider.use", "resource": "company", "effect": "allow" }
+    ]
+  }
+}
+```
+
+- `company-ai token` hanya mencetak kunci ke output standar, dan kemajuan apa pun ke kesalahan standar.
+- Setiap kunci `models` adalah ID model yang dilayani gateway Anda. Lihat [gateway](/providers#gateways) untuk bidang
+  penyedia lainnya.
+- `policies` menyembunyikan semua penyedia lain, dan konfigurasi pengguna serta proyek tidak dapat mencabutnya.
+- Jika gateway membaca kunci dari header lain, atur di `headers` penyedia dengan `{env:COMPANY_AI_KEY}`.
+
+## Masuk dengan perusahaan
+
+Biarkan orang masuk sekali dengan penyedia identitas perusahaan Anda alih-alih menempelkan kunci API. Penyedia dan
+server MCP jarak jauh yang menyebut identitas tersebut mengirim tokennya dengan setiap permintaan, dan gateway Anda
+memeriksanya. Penyedia OpenID Connect apa pun berfungsi; [Okta](#okta) di bawah adalah penyiapan yang telah diuji.
+
+```jsonc title="/etc/opencode/opencode.json"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "identities": {
+    "acme": {
+      "type": "oidc",
+      "name": "Acme SSO",
+      "issuer": "https://acme.okta.com/oauth2/<auth-server-id>",
+      "client_id": "<client-id>",
+      "scope": "openid profile email offline_access",
+      "callback_port": 51121,
+    },
+  },
+  "providers": {
+    "litellm": { "identity": "acme", "settings": { "baseURL": "https://ai.company.example" } },
+  },
+  "mcp": {
+    "servers": {
+      "jira": { "type": "remote", "url": "https://mcp.company.example/jira", "identity": "acme" },
+    },
+  },
+}
+```
+
+Kirim seperti konfigurasi lainnya: di berkas konfigurasi sistem atau dengan MDM (lihat [Terapkan](#deploy)), atau di
+`config` manifest Anda (lihat [Sajikan konfigurasi dari domain Anda](#serve-config-from-your-domain)).
+
+Azure dan Vertex tidak memerlukan identitas; lihat [Azure](/providers#azure) dan [Vertex](/providers#vertex). Anda tetap
+dapat menyebut identitas pada keduanya.
+
+### Masuk
+
+- Di `/connect`, setiap penyedia yang memakai identitas hanya menawarkan **Sign in with Acme SSO**. Server MCP jarak
+  jauh yang memakainya menawarkan login yang sama di `/mcps`.
+- Satu login mencakup setiap penyedia dan server MCP yang memakai identitas tersebut. Masing-masing ditampilkan terhubung
+  sebagai `alice@acme.com · Acme SSO`.
+- OpenCode memperbarui token sebelum kedaluwarsa. Dengan `offline_access`, orang hanya masuk lagi saat penyedia identitas
+  memintanya.
+- Menghapus login dari salah satunya akan mengeluarkan pengguna dari semuanya. Hingga seseorang masuk lagi, permintaan
+  gagal dengan `Sign in to Acme SSO in /connect.`
+- Saat OpenCode berjalan melalui SSH, di kontainer, atau di server jarak jauh, halaman setelah login tidak dimuat. Salin
+  URL-nya dan tempelkan ke prompt login. Lihat [browser di mesin lain](/mcp-servers#browser-on-another-machine).
+
+### Identitas
+
+Setiap entri di bawah `identities` adalah cara bernama untuk mendapatkan token. Identitas `oidc` masuk dengan OpenID
+Connect, memakai alur kode otorisasi dengan PKCE.
+
+| Bidang          | Tujuan                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| `name`          | Wajib. Ditampilkan di login, seperti **Sign in with Acme SSO**, dan di pesan.                      |
+| `issuer`        | Wajib. URL penerbit. OpenCode membaca endpoint-nya dari `/.well-known/openid-configuration`.       |
+| `client_id`     | Wajib. Klien yang didaftarkan di penyedia identitas. Daftarkan klien publik.                       |
+| `client_secret` | Hanya untuk penyedia identitas yang memerlukannya.                                                |
+| `scope`         | Default-nya `openid`. Tambahkan `offline_access` agar OpenCode dapat memperbarui token.            |
+| `token`         | `access` (default) mengirim token akses, `id` mengirim token ID, untuk gateway yang memeriksa token ID. |
+| `callback_port` | Port pengalihan `http://127.0.0.1:<port>/callback`, saat penyedia memerlukan port tetap.          |
+| `redirect_uri`  | URI pengalihan yang terdaftar, jika bukan `http://127.0.0.1:<port>/callback`.                     |
+
+Identitas `command` menjalankan program yang mencetak token, untuk saat alat yang sudah Anda terapkan memasukkan orang.
+Ini tidak memerlukan login di `/connect`.
+
+```jsonc
+{
+  "identities": {
+    "acme": { "type": "command", "name": "Acme SSO", "command": ["acme-auth", "token", "--audience", "ai-gateway"] },
+  },
+}
+```
+
+Program mencetak token polos, atau JSON dengan `token` dan `expires_at` opsional (ISO 8601 atau detik Unix). Program
+berjalan di mesin yang menjalankan OpenCode, tanpa shell. OpenCode menyimpan token hingga `expires_at`, atau selama 5
+menit jika tidak ada.
+
+### Memakai identitas
+
+- `providers.<id>.identity`: penyedia mengirim token identitas sebagai `Authorization: Bearer <token>`, alih-alih kunci
+  yang disimpan atau dikonfigurasi untuknya.
+- `mcp.servers.<name>.identity`: server MCP jarak jauh mendapat token dengan cara yang sama, alih-alih OAuth-nya sendiri.
+- `{identity:<id>}` di `headers` penyedia atau model: untuk gateway yang membaca token dari header lain. Sebut identitas
+  di `identity` juga, agar `/connect` menawarkan login-nya. Token lalu dikirim hanya di header tersebut.
+
+```jsonc
+{
+  "experimental": { "portkey": true },
+  "providers": {
+    "portkey": { "identity": "acme", "headers": { "x-portkey-api-key": "{identity:acme}" } },
+  },
+}
+```
+
+### Okta
+
+Penyiapan ini diuji dengan LiteLLM dan Kong di bawah. Di konsol admin Okta:
+
+1. Buat integrasi aplikasi OIDC bertipe **Native Application**, dengan hibah **Authorization Code** dan
+   **Refresh Token** serta PKCE wajib. Tambahkan `http://127.0.0.1:51121/callback` sebagai URI pengalihan login, dan
+   gunakan port yang sama dengan `callback_port`.
+2. Buat server otorisasi khusus dengan audiens gateway Anda, seperti `api://ai-gateway`. Gunakan penerbitnya,
+   `https://<okta-domain>/oauth2/<auth-server-id>`, sebagai `issuer`.
+3. Tambahkan kebijakan akses untuk aplikasi, dengan aturan yang mengizinkan hibah Authorization Code dan Refresh Token.
+4. Tambahkan klaim `email` dan `groups` ke token akses, agar gateway tahu siapa yang masuk dan tim mana yang diikutinya.
+5. Tetapkan aplikasi ke grup yang boleh masuk. Okta menolak orang lain dengan "User is not assigned to the client
+   application".
+
+Gunakan ID klien aplikasi sebagai `client_id` dan `openid profile email offline_access` sebagai `scope`.
+
+## Gateway AI
+
+Kirim OpenCode melalui gateway AI perusahaan Anda, dan biarkan setiap pengembang menjangkaunya dengan login mereka
+sendiri. OpenCode mendukung [LiteLLM](/providers#litellm) dan [Kong AI Gateway](/providers#kong-ai-gateway) secara
+langsung, dengan batas dan kemampuan untuk modelnya; LiteLLM juga mencantumkan model yang boleh dipakai setiap orang.
+Gateway lain yang kompatibel dengan OpenAI berfungsi sebagai [penyedia khusus](/providers#gateways) yang menyebut
+identitas, dan dapat [membaca modelnya dari gateway](/providers#gateway-model-discovery).
+
+### LiteLLM
+
+Dengan [login perusahaan](#company-sign-in), LiteLLM memeriksa token setiap orang, dan grup mereka menentukan model
+mana yang dapat mereka pakai. Kirim konfigurasi ini ke setiap mesin:
+
+```jsonc title="/etc/opencode/opencode.json"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "identities": {
+    "acme": {
+      "type": "oidc",
+      "name": "Acme SSO",
+      "issuer": "https://acme.okta.com/oauth2/<auth-server-id>",
+      "client_id": "<client-id>",
+      "scope": "openid profile email offline_access",
+      "callback_port": 51121,
+    },
+  },
+  "providers": {
+    "litellm": { "identity": "acme", "settings": { "baseURL": "https://ai.company.example" } },
+  },
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "litellm", "effect": "allow" },
+  ],
+}
+```
+
+Di proxy, aktifkan autentikasi JWT. Ini memerlukan lisensi LiteLLM Enterprise; penyiapan ini diuji dengan LiteLLM
+1.113.1.
+
+```yaml title="config.yaml"
+general_settings:
+  enable_jwt_auth: true
+  litellm_jwtauth:
+    public_key_url: https://<okta-domain>/oauth2/<auth-server-id>/v1/keys
+    audience: api://ai-gateway
+    user_id_jwt_field: email
+    user_email_jwt_field: email
+    team_ids_jwt_field: groups
+    user_id_upsert: true
+    enforce_team_based_model_access: true
+```
+
+Atur `JWT_ISSUER` di proxy ke penerbit yang sama. Lalu buat satu tim LiteLLM untuk setiap grup, dengan nama grup sebagai
+ID tim dan model yang boleh dipakai grup tersebut:
+
+```bash
+curl https://ai.company.example/team/new \
+  -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"team_id": "platform", "models": ["claude-sonnet-5-5", "gpt-6-astra"]}'
+```
+
+- Setelah masuk, OpenCode mencantumkan model tim orang tersebut. Untuk seseorang yang berada di beberapa tim, LiteLLM
+  mencantumkan model satu tim, tetapi permintaan dapat memakai model dari tim mana pun yang diikutinya. Permintaan untuk
+  model yang tidak dimiliki tim mana pun gagal dengan `team_model_access_denied` milik LiteLLM.
+- LiteLLM membuat pengguna saat pertama kali dipakai dan menghitung pengeluaran untuk pengguna dan tim.
+- Beri setiap grup yang masuk sebuah tim. Saat tidak ada grup seseorang yang cocok dengan tim, LiteLLM mencantumkan
+  setiap model tetapi menolak permintaan ke semuanya.
+
+### Kong AI Gateway
+
+Penyiapan ini diuji dengan Kong Konnect AI Gateway 2.x dan data plane yang dikelola sendiri. Dengan
+[login perusahaan](#company-sign-in), Kong memeriksa token setiap orang, dan grup mereka dapat menentukan model mana yang
+boleh mereka pakai. Kirim konfigurasi ini ke setiap mesin, dengan model yang dilayani gateway Anda:
+
+```jsonc title="/etc/opencode/opencode.json"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "identities": {
+    "acme": {
+      "type": "oidc",
+      "name": "Acme SSO",
+      "issuer": "https://acme.okta.com/oauth2/<auth-server-id>",
+      "client_id": "<client-id>",
+      "scope": "openid profile email offline_access",
+      "callback_port": 51121,
+    },
+  },
+  "providers": {
+    "kong": {
+      "identity": "acme",
+      "settings": { "baseURL": "https://ai-gateway.company.example/v1" },
+      "models": { "gpt-5.4": {}, "claude-sonnet-4-6": {} },
+    },
+  },
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "kong", "effect": "allow" },
+  ],
+}
+```
+
+Di Konnect:
+
+1. Buat gateway AI dengan `deployment_type: hybrid` dan jalankan data plane (`kong/kong-ai-gateway`) di infrastruktur
+   Anda sendiri, dengan sertifikat data plane yang didaftarkan di gateway. API memerlukan `title` untuk sertifikat.
+2. Tambahkan AI Model Provider bertipe `openai` (atau tipe upstream Anda) yang menyimpan kredensial upstream. Klien
+   tidak pernah mengirimnya.
+3. Tambahkan AI Auth Strategy bertipe `openid-connect` yang memeriksa token penyedia identitas Anda:
+
+   ```json
+   {
+     "type": "openid-connect",
+     "name": "okta-oidc",
+     "display_name": "Okta",
+     "config": {
+       "issuer": "https://<okta-domain>/oauth2/<auth-server-id>",
+       "auth_methods": ["bearer"],
+       "audience_required": ["api://ai-gateway"],
+       "consumer_claims": [["email"]],
+       "consumer_by": ["custom_id"],
+       "authenticated_groups_claim": ["groups"],
+       "cache_tokens_salt": "<random string>"
+     }
+   }
+   ```
+
+4. Buat AI Consumer untuk setiap orang, bertipe `oauth`, dengan email mereka sebagai `custom_id`. Token valid yang tidak
+   memetakan ke consumer mana pun ditolak.
+5. Tambahkan satu AI Model per model, semuanya di rute `/v1` dan dipilih oleh `model` permintaan. Pasang strategi
+   autentikasi, dan secara opsional izinkan hanya beberapa grup:
+
+   ```json
+   {
+     "type": "model",
+     "name": "claude-sonnet-4-6",
+     "display_name": "claude-sonnet-4-6",
+     "capabilities": ["generate"],
+     "formats": [{ "type": "openai" }],
+     "config": { "route": { "paths": ["/v1"], "model": { "body_param": "model", "values": ["claude-sonnet-4-6"] } } },
+     "targets": [{ "name": "claude-sonnet-4-6", "provider": "<provider-name>", "config": { "type": "openai" } }],
+     "access": { "auth_strategies": ["okta-oidc"], "acls": { "allow": ["platform"] } }
+   }
+   ```
+
+- Permintaan tanpa token yang valid gagal dengan `401`. Model yang tidak boleh dipakai grup orang tersebut gagal dengan
+  `Kong AI Gateway denied access to this model: You cannot consume this service.`
+- Kong mengirim kredensial penyedia ke upstream, bukan token orang tersebut, dan mencatat setiap permintaan dengan AI
+  Consumer, model, token, dan biayanya.
+- AI Gateway 2.x tidak memiliki endpoint yang mencantumkan model, jadi cantumkan di bawah `models` seperti di atas.
+  Atau tambahkan AI Agent bertipe `http` yang menyajikan `GET /v1/models` dengan daftar model OpenAI, di belakang strategi
+  autentikasi yang sama; OpenCode lalu mencantumkan model tersebut setelah login. Daftar itu tidak difilter berdasarkan
+  akses, jadi orang dapat melihat model yang tidak dapat mereka pakai, dan strategi autentikasi meneruskan token orang
+  tersebut ke upstream agen secara default.
+- Untuk skrip dan CI, rute dapat memakai AI Auth Strategy bertipe `key-auth` sebagai gantinya. Di `/connect`, orang
+  memasukkan kunci, dan OpenCode mengirimnya di header `apikey` yang dibaca key-auth; Kong tidak menerimanya sebagai token
+  bearer.
+
+## Batasi server MCP dan alat
+
+Izinkan hanya server MCP yang disetujui, dan blokir alat yang tidak Anda inginkan dijalankan agen.
+
+```jsonc
+{
+  "policies": [
+    { "action": "mcp.use", "resource": "*", "effect": "deny" },
+    { "action": "mcp.use", "resource": "github", "effect": "allow" },
+    { "action": "tool.use", "resource": "shell:git push *", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*/.ssh/*", "effect": "deny" },
+  ],
+}
+```
+
+Lihat [server MCP, keahlian, dan plugin](/policies#mcp-servers-skills-and-plugins) dan [alat](/policies#tools).
+
+## Templat hardening
+
+Letakkan templat ini di berkas konfigurasi sistem (lihat [Terapkan](#deploy)).
+
+```jsonc title="/etc/opencode/opencode.json"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "policies": [
+    { "action": "tool.use", "resource": "browser:*", "effect": "deny" },
+    { "action": "mcp.use", "resource": "*", "effect": "deny" },
+    { "action": "mcp.use", "resource": "github", "effect": "allow" },
+    { "action": "plugin.use", "resource": "*", "effect": "deny" },
+  ],
+}
+```
+
+- `tool.use` pada `browser:*` memblokir agen dari browser bawaan aplikasi desktop. Orang tetap dapat memakai browser itu
+  sendiri.
+- `mcp.use` hanya mengizinkan server MCP yang Anda sebut. Ganti `github` dengan nama server yang Anda setujui.
+- `plugin.use` memblokir plugin dari paket npm dan jalur lokal. Tambahkan `allow` setelahnya untuk setiap plugin yang Anda
+  setujui.
+
+Jangan gunakan [variabel](/config#variables) `{env:…}` atau `{file:~/…}` di berkas konfigurasi terkelola. Pengguna
+mengatur lingkungan dan direktori home mereka sendiri, jadi mereka mengendalikan ke mana variabel itu mengarah.
+
+Untuk juga mewajibkan persetujuan seseorang bagi setiap perintah shell, tambahkan pernyataan ini.
+
+```jsonc
+{
+  "policies": [
+    { "action": "experimental.permission.save", "resource": "*", "effect": "deny" },
+    { "action": "experimental.tool.auto", "resource": "shell:*", "effect": "deny" },
+  ],
+}
+```
+
+- `experimental.permission.save` menonaktifkan **Allow always** dan mengabaikan persetujuan tersimpan.
+- `experimental.tool.auto` membuat setiap perintah shell meminta izin, bahkan di tempat aturan agen mengizinkannya.
+
+Di Windows, pengguna mana pun dapat menambahkan berkas ke folder di bawah `C:\ProgramData` secara default.
+`opencode.jsonc` atau folder `plugins` yang ditambahkan pengguna di samping berkas Anda akan dimuat sebagai konfigurasi
+terkelola. Sebelum menyalin konfigurasi Anda ke sana, jalankan perintah ini di Command Prompt yang ditingkatkan. Perintah
+ini menghapus folder dan apa pun yang ditaruh pengguna di dalamnya (tautan dihapus, tidak diikuti), membuatnya lagi, lalu
+memberi SYSTEM dan Administrators kendali penuh serta pengguna lain akses baca. SID yang dikenal berfungsi dalam bahasa
+Windows apa pun.
+
+```cmd
+rmdir /S /Q "C:\ProgramData\opencode" & mkdir "C:\ProgramData\opencode" ^
+  && icacls "C:\ProgramData\opencode" /setowner "*S-1-5-32-544" /Q ^
+  && icacls "C:\ProgramData\opencode" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)(F)" /grant:r "*S-1-5-32-544:(OI)(CI)(F)" /grant:r "*S-1-5-32-545:(OI)(CI)(RX)" /Q
+```
+
+Izin hanya diatur pada folder yang baru dibuat oleh perintah ini. Jika `mkdir` menyatakan folder sudah ada, berkas
+pengguna tidak dapat dihapus dan tidak ada yang berubah. Ambil kepemilikan folder, hapus, lalu jalankan perintahnya lagi.
+
+Jalankan perintah ini bahkan jika Anda mengelola kebijakan hanya melalui ruang kerja Console, agar pengguna tidak dapat
+membuat foldernya sendiri.
+
+### Akses jarak jauh
+
+Layanan latar belakang mendengarkan di `127.0.0.1` dan memerlukan kata sandi yang dibuatnya saat mulai pertama kali.
+Akses jarak jauh nonaktif hingga seseorang menjalankan `opencode pair --remote` atau
+`opencode service set remote true`. Salah satu perintah itu menyajikan OpenCode di internet melalui alamat OpenTunnel di
+bawah `opentunnel.xyz`.
+
+Untuk menonaktifkan akses jarak jauh, tambahkan pernyataan ini ke berkas konfigurasi sistem atau preferensi terkelola
+MDM (lihat [Terapkan](#deploy)):
+
+```jsonc
+{
+  "policies": [{ "action": "experimental.server.pair", "resource": "*", "effect": "deny" }],
+}
+```
+
+OpenCode lalu menolak tautan pemasangan, perangkat yang sudah dipasangkan, dan koneksi dari mesin lain, serta tidak
+memulai tunnel. CLI, aplikasi desktop, dan editor di mesin yang sama tetap berfungsi.
+
+Konfigurasi terkelola berlaku sejak layanan dimulai, sebelum terhubung ke Console, dan menghentikan tunnel untuk dimulai.
+Kebijakan ruang kerja Console dimuat secara asinkron setelah startup: setelah dimuat, kebijakan itu memblokir pemasangan,
+sesi yang sudah dipasangkan, dan koneksi non-loopback, tetapi tidak akan mencegah tunnel dimulai saat mulai ulang —
+gunakan konfigurasi terkelola untuk itu. Setelah menerapkan atau mengubah pernyataan terkelola, jalankan
+`opencode service restart` sebagai setiap pengguna agar tunnel yang berjalan berhenti dan koneksi terbuka ditutup.
+
+Klien lama mengabaikan pernyataan ini, dan pengaturan layanan berada di direktori konfigurasi setiap pengguna, tempat
+pengguna dapat mengubahnya. Jalankan ini juga sebagai setiap pengguna:
+
+1. Jalankan `opencode service get remote`. Jika mencetak `true`, jalankan `opencode service set remote false`.
+2. Jalankan `opencode service get hostname`. Jika mencetak alamat selain `127.0.0.1`, jalankan
+   `opencode service unset hostname`. Di bawah kebijakan, layanan yang terikat ke alamat jaringan menolak bahkan klien
+   lokalnya sendiri.
+3. Blokir `opentunnel.xyz` dan `*.opentunnel.xyz` di kontrol jaringan atau endpoint Anda. Ini tetap berlaku bahkan jika
+   pengguna menyalakan akses jarak jauh lagi.
+
+Blokir layanan tunnel lain, seperti ngrok dan Cloudflare Tunnel, dengan cara yang sama. Layanan tersebut dapat
+mengekspos port lokal mana pun, termasuk port OpenCode.
+
+### Ruang kerja Console
+
+Pemilik dan admin mengelola [kebijakan ruang kerja Console](/console#policies) di bawah **Rules**. Untuk membatasi alat
+bawaan, pilih **Add rule** dan pilih **Built-in tools**. Untuk pemblokiran browser, gunakan kebijakan sistem di atas.
+
+Jadikan berkas sistem sebagai dasar. Memutuskan koneksi ruang kerja menghapus kebijakannya (lihat
+[Console](/policies#console)), sementara berkas sistem tetap di tempat. Untuk mengizinkan hanya ruang kerja Anda,
+terapkan juga [Wajibkan ruang kerja Console Anda](#require-your-console-workspace).
+
+Aturan Console yang membatasi anggota ke server MCP yang disetujui hanya mencakup server yang disediakan ruang kerja.
+Pertahankan `mcp.use` di berkas sistem untuk server yang dikonfigurasi di mesin.
+
+## Periksa apakah berfungsi
+
+- Jalankan `/connect` dan `/models` sebagai pengguna dan pastikan hanya yang Anda izinkan yang muncul.
+- Periksa log server untuk peringatan. Pernyataan yang gagal validasi dihapus dan sisanya tetap berlaku.
+- Panggilan alat yang diblokir gagal dengan `Blocked by configuration policy`, atau
+  `Blocked by <workspace>'s policy` saat aturan berasal dari ruang kerja Console. Untuk memeriksa pemblokiran browser,
+  minta agen di aplikasi desktop membuka halaman web.
+- Jalankan `opencode debug config` untuk mencetak setiap sumber konfigurasi yang dimuat OpenCode, beserta `policies`-nya.
+
+## Versi
+
+| Fitur                                                                                                                   | Memerlukan |
+| ------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `integration.connect`, `integration.use`, `mcp.use`, `skill.use`, `plugin.use`                                            | 2.2.3      |
+| `websearch.use`                                                                                                           | 2.2.6      |
+| `tool.use` untuk browser bawaan                                                                                           | 2.4.0      |
+| `experimental.tool.auto`, `experimental.permission.save`                                                                  | 2.4.4      |
+| `experimental.server.pair`                                                                                                | 2.4.6      |
+| [Login perusahaan](#company-sign-in) dengan `identities`                                                                  | 2.6.0      |
+| [LiteLLM](#litellm) dan [Kong AI Gateway](#kong-ai-gateway)                                                               | 2.6.0      |
+| [Portkey](/providers#portkey) dan [Bifrost](/providers#bifrost), di balik `experimental.portkey` dan `experimental.bifrost` | 2.6.0      |
+| [Penemuan model gateway](/providers#gateway-model-discovery) dengan `discovery`                                           | 2.6.0      |
+
+Klien lama mengabaikan pernyataan dan pengaturan ini.

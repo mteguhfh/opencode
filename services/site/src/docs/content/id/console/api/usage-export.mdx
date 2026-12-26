@@ -1,0 +1,113 @@
+---
+title: "API ekspor penggunaan"
+description: "Unduh penggunaan harian sebuah ruang kerja sebagai CSV, dengan permintaan, token, dan biaya untuk setiap hari, orang, penyedia, dan model."
+---
+
+`GET https://opencode.ai/console/api/v2/usage/export` mengembalikan penggunaan sebuah ruang kerja sebagai CSV, dengan satu baris per hari UTC,
+anggota atau akun layanan, penyedia, dan model. Untuk mengunduh penggunaan satu orang saja, buka
+[halaman anggota](/console/members#member-details) di Console dan klik **Export usage**.
+
+```bash
+curl --fail-with-body "https://opencode.ai/console/api/v2/usage/export?range=30d" \
+  --header "Authorization: Bearer oc_sk_..." \
+  --output usage-30d.csv
+```
+
+## Autentikasi
+
+Kirim [kunci API](/console/api#api-keys) sebagai token bearer. Kunci ini mengekspor ruang kerja tempat kunci dibuat.
+
+```text
+Authorization: Bearer oc_sk_...
+```
+
+Kunci membutuhkan izin **Usage › Read**. Kunci dengan **Full access** atau **Read only** memilikinya. Kunci **Custom** membutuhkan:
+
+```text
+Permissions: Custom
+Usage:       Read
+```
+
+Gunakan [kunci akun layanan](/console/api#service-accounts) untuk ekspor terjadwal, atau
+[kunci API pribadi](/console/api#personal-api-keys) milik pemilik atau admin. Anggota tidak dapat membaca penggunaan ruang kerja, jadi
+kunci mereka mengembalikan `403`.
+
+## Permintaan
+
+| Parameter | Wajib    | Nilai                                                                                                                 |
+| --------- | -------- | --------------------------------------------------------------------------------------------------------------------- |
+| `range`   | Ya       | `7d`, `30d`, atau `90d`.                                                                                                |
+| `user_id` | Tidak    | ID anggota (`user_...`) atau ID akun layanan (`svcacct_...`). Mengembalikan hanya baris anggota atau akun layanan tersebut. |
+
+`range` menghitung hari UTC dan mencakup hari ini, jadi `7d` adalah hari ini dan enam hari sebelumnya. Baris hari ini terus bertambah
+hingga tengah malam UTC.
+
+Untuk mengekspor penggunaan satu akun layanan, kirim ID-nya dari kolom `user_id` pada ekspor sebelumnya:
+
+```bash
+curl --fail-with-body "https://opencode.ai/console/api/v2/usage/export?range=7d&user_id=svcacct_01JD8Z4Q2W7N3K5M6P9R0S1T2V" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+ID yang tidak ada di ruang kerja hanya mengembalikan baris header.
+
+## Respons
+
+Permintaan yang berhasil mengembalikan `200` dengan `Content-Type: text/csv; charset=utf-8`. Baris pertama adalah header. Baris
+data menyusul, hari terbaru lebih dulu.
+
+```csv
+day,user_type,user_id,user_name,provider,model,requests,input_tokens,output_tokens,cache_read_tokens,cache_write_5m_tokens,cache_write_1h_tokens,cost_micro_cents,cost_usd
+2026-11-24,service_account,svcacct_01JD8Z4Q2W7N3K5M6P9R0S1T2V,CI Pipeline,opencode,claude-sonnet-5-5,412,1830211,96402,5120330,210044,0,1512334800,15.123348
+2026-11-24,member,user_01JC2X7Y8Z9A0B1C2D3E4F5G6H,ada@example.com,opencode,claude-haiku-5-5,57,402118,31877,880012,0,0,214500000,2.145
+2026-11-23,member,user_01JC2X7Y8Z9A0B1C2D3E4F5G6H,ada@example.com,opencode,claude-sonnet-5-5,96,711560,48210,2204118,61022,0,587000000,5.87
+```
+
+- Baris diakhiri dengan `\r\n`.
+- Hari tanpa penggunaan tidak memiliki baris.
+- Respons berupa unduhan (`Content-Disposition: attachment; filename="usage-30d.csv"`) dan tidak pernah di-cache
+  (`Cache-Control: private, no-store`).
+- Sel teks yang dimulai dengan `=`, `+`, `-`, atau `@` mendapat awalan `'`, agar spreadsheet tidak menjalankannya sebagai rumus.
+
+### Kolom
+
+| Kolom                   | Arti                                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `day`                   | Tanggal UTC, dalam format `YYYY-MM-DD`.                                                                                |
+| `user_type`             | `member` atau `service_account`.                                                                                |
+| `user_id`               | ID anggota atau akun layanan.                                                                         |
+| `user_name`             | Email anggota, atau nama akun layanan. Bisa kosong.                                              |
+| `provider`              | Penyedia yang melayani permintaan, misalnya `opencode` untuk [OpenCode Models](/console/models).             |
+| `model`                 | ID model.                                                                                                 |
+| `requests`              | Jumlah permintaan.                                                                                           |
+| `input_tokens`          | Token input.                                                                                                 |
+| `output_tokens`         | Token output.                                                                                                |
+| `cache_read_tokens`     | Token yang dibaca dari cache prompt.                                                                            |
+| `cache_write_5m_tokens` | Token yang ditulis ke cache prompt dengan masa hidup 5 menit.                                                  |
+| `cache_write_1h_tokens` | Token yang ditulis ke cache prompt dengan masa hidup 1 jam.                                                    |
+| `cost_micro_cents`      | Biaya sebagai bilangan bulat micro-cent. Satu dolar AS adalah `100000000`.                                          |
+| `cost_usd`              | Biaya yang sama dalam dolar AS, sebagai desimal tepat dengan sedikitnya dua angka desimal, misalnya `2.145` atau `0.00`. |
+
+### Yang disertakan
+
+- Setiap permintaan model yang dilakukan oleh anggota dan akun layanan ruang kerja.
+- Permintaan ke model gratis, dan permintaan yang dibuat anggota melalui langganan Claude Code, Codex, atau OpenCode mereka sendiri,
+  disertakan dengan tokennya pada biaya nol.
+- [Pencarian web](/console/websearch) dan layanan terkelola lainnya tidak disertakan.
+- Total dapat tertinggal sekitar satu menit dari permintaan baru.
+
+## Batas
+
+- Satu ekspor mencakup paling lama 90 hari. Untuk menyimpan riwayat lebih panjang, simpan berkasnya secara terjadwal.
+- Permintaan dihitung terhadap batas Console API sebesar 300 permintaan per menit per akun, yang dibagi dengan
+  endpoint lainnya. Kunci API pribadi dihitung terhadap anggota yang memilikinya.
+
+## Error
+
+| Status | Arti                                                                                               |
+| ------ | ----------------------------------------------------------------------------------------------------- |
+| `400`  | `range` tidak ada atau bukan `7d`, `30d`, atau `90d`, atau `user_id` bukan ID anggota atau akun layanan. |
+| `401`  | Tidak ada kredensial, atau kunci kedaluwarsa atau dicabut.                                                         |
+| `403`  | Kunci tidak memiliki **Usage › Read**, atau kunci milik anggota yang bukan pemilik atau admin.         |
+| `429`  | Melebihi batas laju. Coba lagi setelah jumlah detik di header `Retry-After`.                   |
+| `503`  | Total harian belum tersedia. Coba permintaan lagi nanti.                                           |

@@ -1,0 +1,1995 @@
+---
+title: "Server"
+description: "Bangun bagian server dari plugin OpenCode: alat, hook, integrasi, perintah, dan agen."
+---
+
+Bagian server dari plugin berjalan di server OpenCode. Bagian ini mengubah perilaku OpenCode dan menambahkan fitur: alat,
+hook, integrasi, perintah, dan agen. Lihat [Ringkasan](/build/plugins) untuk tata letak, pemuatan, dan penerbitan paket plugin.
+
+```ts title=".opencode/plugins/example/index.ts"
+import { Plugin } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "example",
+  async setup(ctx) {
+    await ctx.storage.set("loaded", true)
+  },
+})
+```
+
+## Siklus hidup
+
+`setup` berjalan saat plugin dimuat. Fungsi ini dapat mengembalikan fungsi pembersihan yang berjalan saat plugin diturunkan.
+
+```ts
+import { Plugin } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "example",
+  setup(ctx) {
+    console.log(`loaded in OpenCode ${ctx.app.version}`)
+    return () => console.log("unloaded")
+  },
+})
+```
+
+### Konteks
+
+Konteks plugin pada dasarnya adalah [klien server OpenCode](/build/client).
+Metode baca dan aksinya memakai input dan respons yang sama dengan klien. Konteks ini
+menambahkan metode khusus plugin untuk transform, hook runtime, muat ulang, registrasi,
+dan opsi plugin.
+
+```ts
+setup(ctx) {
+  console.log(ctx.app.version)
+}
+```
+
+`ctx.location` menjelaskan lokasi tempat instans plugin ini dimuat. Isinya
+mencakup `directory`, `workspaceID` opsional, dan metadata `project` (`id`,
+`directory`, dan `canonical`). Ini tersedia di plugin Promise maupun Effect.
+Ini adalah lokasi instans plugin, bukan lokasi setiap sesi yang dapat diaksesnya atau peristiwa yang diterimanya.
+
+```ts
+setup(ctx) {
+  console.log(ctx.location.directory)
+  console.log(ctx.location.project.canonical)
+}
+```
+
+### Opsi
+
+Teruskan opsi plugin dengan bentuk objek di `opencode.json(c)`.
+
+```jsonc title="opencode.jsonc"
+{
+  "plugins": [
+    {
+      "package": "./plugins/company",
+      "options": {
+        "strict": true,
+      },
+    },
+  ],
+}
+```
+
+Baca nilai tersebut dari `ctx.options` selama `setup`.
+
+```ts title="plugins/company/index.ts"
+import { Plugin } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "company",
+  setup(ctx) {
+    const strict = ctx.options.strict === true
+  },
+})
+```
+
+## Transform
+
+Transform adalah pengubahan sinkron pada state domain OpenCode, dan masing-masing dibangun di atas registrasi sebelumnya di domainnya.
+Pembacaan registry seperti `ctx.model.list()` mencerminkan setiap registrasi sejauh ini, termasuk selama setup plugin;
+pengelompokan saat mulai hanya menggabungkan notifikasi pembaruan dan tidak pernah menunda hasil pembacaan. API status sumber daya tetap
+melaporkan keadaan sumber daya yang berjalan: definisi yang terdaftar tidak berarti koneksinya atau pekerjaan sumber daya lain sudah
+selesai.
+
+Sumber menyumbangkan penyedia dan definisi model yang immutable melalui `ctx.provider.transform`.
+
+```ts title="plugins/models/index.ts"
+import { Model, Plugin, Provider } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "company.models",
+  async setup(ctx) {
+    const providerID = Provider.ID.make("acme")
+    const models = [{ ...Model.Info.default(providerID, Model.ID.make("reasoner")), name: "Acme Reasoner" }]
+    await ctx.provider.transform((editor) => {
+      editor.add({
+        info: {
+          ...Provider.Info.empty(providerID),
+          name: "Acme",
+          activation: "enabled",
+          package: "@opencode/ai/providers/openai-compatible",
+          settings: { baseURL: "http://127.0.0.1:8000/v1" },
+        },
+        models,
+      })
+    })
+
+    const available = await ctx.model.list()
+  },
+})
+```
+
+Setiap registrasi, penghapusan, atau `reload()` menandai registry berubah; pembacaan berikutnya membangunnya ulang dengan memutar ulang
+setiap transform aktif dalam urutan registrasi ke nilai baru. Buat transform tetap murah dan dapat diulang. Nilai yang sudah
+Anda baca tidak pernah diubah oleh pembangunan ulang berikutnya.
+
+Setelah transform penyedia dan ketersediaannya diselesaikan, OpenCode mewujudkan model penyedia aktif dan memutar ulang
+setiap transform model secara berurutan. Kebijakan model dapat memeriksa seluruh kumpulan kandidat, termasuk sumber
+yang baru disegarkan.
+
+```ts title="plugins/model-budget/index.ts"
+import { Plugin } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "company.model-budget",
+  async setup(ctx) {
+    await ctx.model.transform((editor) => {
+      editor
+        .list()
+        .filter((model) => model.cost.some((tier) => tier.output > 20))
+        .forEach((model) => {
+          editor.remove(model.providerID, model.id)
+        })
+    })
+  },
+})
+```
+
+Input yang ditangkap tidak dipantau secara otomatis. Muat data eksternal sebelum callback sinkron, lalu panggil
+`reload()` setelah input tersebut berubah. Di sini, `loadFromSource()` mengembalikan
+entri `{ info: Provider.Info, models: readonly Model.Info[] }`.
+
+```ts title="plugins/models/index.ts"
+import { Plugin } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "company.models",
+  async setup(ctx) {
+    const source = { providers: await loadFromSource() }
+
+    await ctx.provider.transform((editor) => {
+      source.providers.forEach((provider) => editor.add(provider))
+    })
+
+    const refresh = async () => {
+      source.providers = await loadFromSource()
+      await ctx.provider.reload()
+    }
+
+    const timer = setInterval(() => void refresh().catch(console.error), 60_000)
+    return () => clearInterval(timer)
+  },
+})
+```
+
+Perubahan penyedia membatalkan seluruh hasil model aktif, sehingga kebijakan harga output tetap memfilter model yang disegarkan.
+Gunakan `ctx.model.reload()` jika hanya input yang ditangkap transform model yang berubah.
+
+## API
+
+### Agen
+
+Baca semua agen atau ambil satu berdasarkan ID.
+
+```ts
+const agents = await ctx.agent.list()
+const build = await ctx.agent.get({ agentID: "build" })
+```
+
+Daftarkan transform untuk memeriksa, membuat, memperbarui, menghapus, atau memilih agen bawaan.
+
+```ts
+await ctx.agent.transform((editor) => {
+  const agents = editor.list()
+  const build = editor.get("build")
+
+  editor.default("build")
+  editor.update("build", (agent) => {
+    agent.description = "Builds features and fixes bugs"
+  })
+  editor.remove("legacy")
+})
+```
+
+Daftarkan agen baru dengan `editor.update`. Jika ID sudah ada, agen itu yang diedit. Jika tidak, metode itu membuat agen dengan
+`Agent.Info.default(id)` sebelum menjalankan callback.
+
+```ts
+await ctx.agent.transform((editor) => {
+  editor.update("reviewer", (agent) => {
+    agent.description = "Reviews code for correctness and maintainability"
+    agent.mode = "subagent"
+    agent.system = "Review the proposed changes and report actionable findings."
+  })
+})
+```
+
+Muat ulang agen setelah state eksternal yang dipakai transform berubah.
+
+```ts
+await ctx.agent.reload()
+```
+
+#### Referensi
+
+Skema: [`Agent.Info`](/build/api#schema-Agent.Info)
+
+```ts
+interface AgentContext {
+  list(input?: AgentListInput, requestOptions?: RequestOptions): Promise<AgentListOutput>
+  get(input: AgentGetInput, requestOptions?: RequestOptions): Promise<AgentGetOutput>
+  transform(callback: (editor: AgentEditor) => void): Promise<Registration>
+  reload(): Promise<void>
+}
+
+interface AgentEditor {
+  list(): readonly AgentInfo[]
+  get(id: string): AgentInfo | undefined
+  default(id: string | undefined): void
+  update(id: string, update: (agent: AgentInfo) => void): void
+  remove(id: string): void
+}
+
+interface Registration {
+  dispose(): Promise<void>
+}
+```
+
+### Penyedia
+
+Baca penyedia yang tersedia atau periksa metadata satu penyedia berdasarkan ID.
+
+```ts
+const providers = await ctx.provider.list()
+const provider = await ctx.provider.get({ providerID: "anthropic" })
+```
+
+Transform penyedia mengedit pengaturan penyedia dan definisi sumber. Pembacaan editor mencakup penyedia nonaktif dan menyajikan
+definisi immutable; `models.update` mengedit salinan milik model sumber.
+
+```ts
+await ctx.provider.transform((editor) => {
+  editor.update("anthropic", (provider) => {
+    provider.headers = { ...provider.headers, "x-company": "engineering" }
+  })
+  editor.models.update("anthropic", "claude-sonnet-5-5", (model) => {
+    model.name = "Team Sonnet"
+  })
+  editor.models.remove("anthropic", "legacy-model")
+  editor.remove("legacy-provider")
+})
+```
+
+Ganti inventaris sumber penyedia dengan `models.set`, lalu muat ulang setelah definisi yang ditangkap berubah.
+
+```ts
+const source = { models: await loadModels() }
+await ctx.provider.transform((editor) => {
+  editor.models.set("acme", source.models)
+})
+
+source.models = await loadModels()
+await ctx.provider.reload()
+```
+
+Untuk penemuan khusus akun, teruskan koneksi yang dipakai untuk memuat inventaris sebagai `sourceConnection`. OpenCode mengecualikan
+penyedia itu selama koneksi lain dipilih, sampai plugin Anda menerbitkan inventaris yang disegarkan.
+
+```ts
+const connection = await ctx.integration.connection.active("acme")
+if (!connection) return
+const inventory = await loadInventory(connection)
+await ctx.provider.transform((editor) => {
+  editor.add({ info: inventory.provider, models: inventory.models, sourceConnection: connection })
+})
+```
+
+#### Referensi
+
+Skema: [`Provider.Info`](/build/api#schema-Provider.Info), [`Model.Info`](/build/api#schema-Model.Info)
+
+```ts
+interface ProviderDomain extends ProviderApi {
+  transform(callback: (editor: ProviderEditor) => void): Promise<Registration>
+  reload(): Promise<void>
+}
+
+interface ProviderRecord {
+  readonly provider: Provider.Info
+  readonly models: ReadonlyMap<string, Model.Info>
+  readonly sourceConnection?: ConnectionInfo
+}
+
+interface ProviderEditor {
+  list(): readonly ProviderRecord[]
+  get(providerID: string): ProviderRecord | undefined
+  add(input: { info: Provider.Info; models: readonly Model.Info[]; sourceConnection?: ConnectionInfo }): void
+  update(providerID: string, update: (provider: DeepMutable<Provider.Info>) => void): void
+  remove(providerID: string): void
+  readonly models: {
+    set(providerID: string, models: readonly Model.Info[]): void
+    update(providerID: string, modelID: string, update: (model: DeepMutable<Model.Info>) => void): void
+    remove(providerID: string, modelID: string): void
+  }
+}
+```
+
+### Model
+
+Baca model yang tersedia dan pilihan bawaannya.
+
+```ts
+const models = await ctx.model.list()
+const selected = await ctx.model.default()
+```
+
+Transform model mengedit seluruh kumpulan kandidat penyedia aktif. Kandidat nonaktif tetap dapat diedit sampai semua
+transform selesai; `update` hanya dapat menambahkan model di bawah penyedia yang tersedia.
+
+```ts
+await ctx.model.transform((editor) => {
+  editor.list("anthropic").forEach((model) => {
+    editor.update(model.providerID, model.id, (draft) => {
+      draft.enabled = draft.capabilities.tools
+    })
+  })
+  editor.default.set("anthropic", "claude-sonnet-5-5")
+  editor.remove("anthropic", "legacy-model")
+})
+```
+
+Callback mengedit override model mentah. Default penyedia digabungkan sekali saat OpenCode menetapkan hasilnya; pembacaan yang tidak berubah
+memakai hasil itu. `editor.provider` menyajikan definisi sumber yang immutable, termasuk template nonaktif, bukan
+output transform model.
+
+```ts
+await ctx.model.transform((editor) => {
+  const source = editor.provider.get("anthropic")?.models.get("claude-sonnet-5-5")
+  if (!source) return
+  editor.update("anthropic", source.id, (model) => {
+    model.limit.context = Math.min(model.limit.context, source.limit.context)
+  })
+})
+
+await ctx.model.reload()
+```
+
+#### Referensi
+
+Skema: [`Model.Info`](/build/api#schema-Model.Info)
+
+```ts
+interface ModelDomain extends ModelApi {
+  transform(callback: (editor: ModelEditor) => void): Promise<Registration>
+  reload(): Promise<void>
+}
+
+interface ModelEditor {
+  list(providerID?: string): readonly DeepMutable<Model.Info>[]
+  get(providerID: string, modelID: string): DeepMutable<Model.Info> | undefined
+  update(providerID: string, modelID: string, update: (model: DeepMutable<Model.Info>) => void): void
+  remove(providerID: string, modelID: string): void
+  readonly default: {
+    get(): { providerID: string; modelID: string } | undefined
+    set(providerID: string, modelID: string): void
+  }
+  readonly provider: {
+    list(): readonly ProviderRecord[]
+    get(providerID: string): ProviderRecord | undefined
+  }
+}
+```
+
+### Perintah
+
+Baca perintah yang tersedia di suatu lokasi.
+
+```ts
+const commands = await ctx.command.list()
+```
+
+Daftarkan perintah dengan transform. Executor menerima sesi, lampiran prompt, dan mode pengiriman yang diminta.
+
+```ts
+await ctx.command.transform((editor) => {
+  editor.add({
+    name: "security-review",
+    description: "Review changes for security issues",
+    execute: async ({ sessionID, prompt, delivery }) => {
+      await ctx.session.prompt({
+        ...prompt,
+        sessionID,
+        text: `Review these changes for security issues.\n\n${prompt.text}`,
+        delivery,
+      })
+    },
+  })
+})
+```
+
+Muat ulang perintah setelah state eksternal yang dipakai transform berubah.
+
+```ts
+await ctx.command.reload()
+```
+
+#### Referensi
+
+Skema: [`Command.Info`](/build/api#schema-Command.Info),
+[`Session.Inbox.Delivery`](/build/api#schema-Session.Inbox.Delivery)
+
+```ts
+interface CommandContext {
+  list(input?: CommandListInput, requestOptions?: RequestOptions): Promise<CommandListOutput>
+  transform(callback: (editor: CommandEditor) => void): Promise<Registration>
+  reload(): Promise<void>
+}
+
+interface CommandEditor {
+  add(definition: CommandDefinition): void
+}
+
+interface CommandDefinition {
+  name: string
+  description?: string
+  execute(input: CommandInvocation): Promise<void>
+}
+
+interface CommandInvocation {
+  sessionID: string
+  prompt: PromptInput
+  delivery: "steer" | "queue"
+}
+```
+
+### Integrasi
+
+Baca integrasi dan periksa kredensial aktif.
+
+```ts
+const integrations = await ctx.integration.list()
+const github = await ctx.integration.get({ integrationID: "github" })
+const connection = await ctx.integration.connection.active("github")
+const credential = connection ? await ctx.integration.connection.resolve(connection) : undefined
+```
+
+Hubungkan integrasi dengan kunci API.
+
+```ts
+await ctx.integration.connect.key({
+  integrationID: "github",
+  key: process.env.GITHUB_TOKEN!,
+})
+```
+
+Mulai, periksa, selesaikan, atau batalkan percobaan koneksi OAuth.
+
+```ts
+const attempt = await ctx.integration.oauth.connect({ integrationID: "github", methodID: "oauth" })
+const status = await ctx.integration.oauth.status({ integrationID: "github", attemptID: attempt.data.attemptID })
+await ctx.integration.oauth.complete({ integrationID: "github", attemptID: attempt.data.attemptID, code })
+await ctx.integration.oauth.cancel({ integrationID: "github", attemptID: attempt.data.attemptID })
+```
+
+Koneksi berbasis perintah menyajikan alur mulai, status, dan pembatalan yang sama.
+
+```ts
+const attempt = await ctx.integration.command.connect({ integrationID: "acme", methodID: "cli" })
+const status = await ctx.integration.command.status({ integrationID: "acme", attemptID: attempt.data.attemptID })
+await ctx.integration.command.cancel({ integrationID: "acme", attemptID: attempt.data.attemptID })
+```
+
+Daftarkan transform untuk memeriksa integrasi dan mengelola metode autentikasinya.
+
+```ts
+await ctx.integration.transform((editor) => {
+  const integrations = editor.list()
+  const acme = editor.get("acme")
+
+  editor.update("acme", (integration) => {
+    integration.name = "Acme"
+  })
+  editor.method.update({
+    integrationID: "acme",
+    method: { id: "cli", type: "command", label: "Sign in with Acme CLI", command: ["acme", "login"] },
+  })
+
+  const methods = editor.method.list("acme")
+  const legacy = methods.find((method) => method.type === "command" && method.id === "legacy")
+  if (legacy) editor.method.remove("acme", legacy)
+  editor.remove("legacy")
+})
+```
+
+Muat ulang integrasi setelah state eksternal yang dipakai transform berubah.
+
+```ts
+await ctx.integration.reload()
+```
+
+#### Referensi
+
+Skema: [`Integration.Info`](/build/api#schema-Integration.Info), [`Integration.Method`](/build/api#schema-Integration.Method),
+[`Connection.Info`](/build/api#schema-Connection.Info), [`Form.Answer`](/build/api#schema-Form.Answer)
+
+```ts
+interface IntegrationContext {
+  list(input?: IntegrationListInput, requestOptions?: RequestOptions): Promise<IntegrationListOutput>
+  get(input: IntegrationGetInput, requestOptions?: RequestOptions): Promise<IntegrationGetOutput>
+  connect: {
+    key(input: IntegrationConnectKeyInput, requestOptions?: RequestOptions): Promise<void>
+  }
+  oauth: {
+    connect(
+      input: IntegrationOauthConnectInput,
+      requestOptions?: RequestOptions,
+    ): Promise<IntegrationOauthConnectOutput>
+    status(input: IntegrationOauthStatusInput, requestOptions?: RequestOptions): Promise<IntegrationOauthStatusOutput>
+    complete(input: IntegrationOauthCompleteInput, requestOptions?: RequestOptions): Promise<void>
+    cancel(input: IntegrationOauthCancelInput, requestOptions?: RequestOptions): Promise<void>
+  }
+  command: {
+    connect(
+      input: IntegrationCommandConnectInput,
+      requestOptions?: RequestOptions,
+    ): Promise<IntegrationCommandConnectOutput>
+    status(
+      input: IntegrationCommandStatusInput,
+      requestOptions?: RequestOptions,
+    ): Promise<IntegrationCommandStatusOutput>
+    cancel(input: IntegrationCommandCancelInput, requestOptions?: RequestOptions): Promise<void>
+  }
+  transform(callback: (editor: IntegrationEditor) => void): Promise<Registration>
+  reload(): Promise<void>
+  connection: {
+    active(integrationID: string): Promise<ConnectionInfo | undefined>
+    resolve(connection: ConnectionInfo): Promise<CredentialValue | undefined>
+  }
+}
+
+interface IntegrationEditor {
+  list(): readonly IntegrationRef[]
+  get(id: string): IntegrationRef | undefined
+  update(id: string, update: (integration: IntegrationRef) => void): void
+  remove(id: string): void
+  method: {
+    list(integrationID: string): readonly IntegrationMethod[]
+    update(input: IntegrationMethodRegistration): void
+    remove(integrationID: string, method: IntegrationMethod): void
+  }
+}
+```
+
+### Kredensial
+
+Jadikan kredensial tersimpan sebagai yang aktif untuk integrasinya.
+
+```ts
+await ctx.credential.activate({ credentialID })
+```
+
+#### Referensi
+
+```ts
+interface CredentialContext {
+  activate(input: CredentialActivateInput, requestOptions?: RequestOptions): Promise<void>
+}
+```
+
+### MCP
+
+Daftar server MCP dan status koneksinya saat ini.
+
+```ts
+const servers = await ctx.mcp.list()
+```
+
+Plugin mengelola server MCP hanya melalui transform. Gunakan `editor.set` untuk menambah atau mengganti server, `editor.update` untuk
+mengubah konfigurasinya, dan `editor.remove` untuk menghapusnya. Periksa konfigurasi dengan `editor.list` dan `editor.get`.
+
+```ts
+await ctx.mcp.transform((editor) => {
+  const servers = editor.list()
+  const docs = editor.get("docs")
+  editor.set("docs", { type: "remote", url: "https://mcp.example.com" })
+  editor.update("docs", (server) => {
+    server.disabled = false
+  })
+  editor.remove("legacy")
+})
+```
+
+Atur `disabled: true` di transform untuk menonaktifkan server dan memutus koneksinya, atau `disabled: false` untuk mengaktifkannya dan mengizinkan
+OpenCode terhubung. OpenCode menyelaraskan siklus hidup server dari konfigurasi hasil transform.
+
+Panggil `reload()` setelah state eksternal yang dipakai transform berubah untuk menerapkan ulang transform dan menyelaraskan server.
+
+```ts
+await ctx.mcp.reload()
+```
+
+#### Referensi
+
+Skema: [`Mcp.Server`](/build/api#schema-Mcp.Server), [`Mcp.LocalConfigEncoded`](/build/api#schema-Mcp.LocalConfigEncoded),
+[`Mcp.RemoteConfigEncoded`](/build/api#schema-Mcp.RemoteConfigEncoded)
+
+```ts
+interface MCPContext {
+  list(input?: McpListInput, requestOptions?: RequestOptions): Promise<McpListOutput>
+  transform(callback: (editor: MCPEditor) => void): Promise<Registration>
+  reload(): Promise<void>
+}
+
+interface MCPEditor {
+  list(): readonly (readonly [string, McpServerConfig])[]
+  get(name: string): McpServerConfig | undefined
+  set(name: string, config: McpServerConfig): void
+  update(name: string, update: (config: McpServerConfig) => void): void
+  remove(name: string): void
+}
+```
+
+### Plugin
+
+Daftar plugin yang saat ini aktif untuk suatu lokasi.
+
+```ts
+const plugins = await ctx.plugin.list()
+```
+
+#### Referensi
+
+Skema: [`Plugin.Info`](/build/api#schema-Plugin.Info), [`Plugin.Source`](/build/api#schema-Plugin.Source)
+
+```ts
+interface PluginContext {
+  list(input?: PluginListInput, requestOptions?: RequestOptions): Promise<PluginListOutput>
+}
+```
+
+### Referensi
+
+Baca referensi yang tersedia di suatu lokasi.
+
+```ts
+const references = await ctx.reference.list()
+```
+
+Daftarkan transform untuk memeriksa, menambah, atau menghapus referensi lokal dan Git. `get(name)` mengembalikan sumber terkonfigurasi saat ini,
+atau `undefined` jika nama tidak ada.
+
+```ts
+await ctx.reference.transform((editor) => {
+  const references = editor.list()
+  editor.add("handbook", { type: "local", path: "/workspace/docs/handbook" })
+  editor.add("standards", { type: "git", repository: "https://github.com/acme/standards", branch: "main" })
+  const handbook = editor.get("handbook")
+  editor.remove("legacy")
+})
+```
+
+Muat ulang referensi setelah state eksternal yang dipakai transform berubah.
+
+```ts
+await ctx.reference.reload()
+```
+
+#### Referensi
+
+Skema: [`Reference.Info`](/build/api#schema-Reference.Info), [`Reference.LocalSource`](/build/api#schema-Reference.LocalSource),
+[`Reference.GitSource`](/build/api#schema-Reference.GitSource)
+
+```ts
+interface ReferenceContext {
+  list(input?: ReferenceListInput, requestOptions?: RequestOptions): Promise<ReferenceListOutput>
+  transform(callback: (editor: ReferenceEditor) => void): Promise<Registration>
+  reload(): Promise<void>
+}
+
+interface ReferenceEditor {
+  list(): readonly (readonly [string, ReferenceLocalSource | ReferenceGitSource])[]
+  get(name: string): ReferenceLocalSource | ReferenceGitSource | undefined
+  add(name: string, source: ReferenceLocalSource | ReferenceGitSource): void
+  remove(name: string): void
+}
+```
+
+### Generate (eksperimental)
+
+Hasilkan dengan model terpilih tanpa membuat sesi, memanggil alat, atau menambah ke riwayat sesi. API ini
+dapat berubah. `ctx.generate.text` masih berfungsi tetapi usang dan digantikan oleh `ctx.experimental.generate.text`.
+
+```ts
+const review = await ctx.experimental.generate.text({
+  model: { providerID: "anthropic", id: "claude-sonnet-5-5" },
+  prompt: "Review this proposed action.",
+})
+
+const { images } = await ctx.experimental.generate.image({
+  model: { providerID: "openai", id: "gpt-image-1-mini" },
+  prompt: "A watercolor fox in the snow",
+  aspect: "16:9",
+})
+
+const { answers } = await ctx.experimental.generate.decisions({
+  model: { providerID: "opencode", id: "jev-1.13" },
+  input: [{ type: "text", text: "I was charged twice, please refund one." }],
+  questions: [{ type: "predicate", name: "refund", instructions: "Is this a refund request?" }],
+})
+
+const { text } = await ctx.experimental.generate.transcription({
+  model: { providerID: "opencode", id: "gpt-transcribe" },
+  audio: { data: Buffer.from(recording).toString("base64"), mime: "audio/wav" },
+  language: "en",
+})
+```
+
+### Izin
+
+Minta izin sebelum melakukan tindakan. `assert` mengevaluasi [aturan izin](/permissions) sesi,
+termasuk persetujuan tersimpan, dan meminta input pengguna saat aturan menghasilkan `ask`. Fungsi ini selesai setelah tindakan diizinkan.
+
+```ts
+execute: async (input, context) => {
+  await ctx.permission.assert({
+    sessionID: context.sessionID,
+    agent: context.agent,
+    source: { type: "tool", messageID: context.messageID, id: context.id },
+    action: "deploy",
+    resources: [input.environment],
+    save: [input.environment],
+  })
+  return { content: await deploy(input.environment) }
+}
+```
+
+- `action` dan `resources` dicocokkan dengan aturan. Setiap `deny` memblokir tindakan; jika tidak, setiap `ask` meminta input.
+- `save` mendaftar pola yang disimpan saat pengguna memilih untuk selalu mengizinkan.
+- `agent` memilih aturan siapa yang berlaku dan bawaannya adalah agen sesi. `source` melampirkan prompt ke pemanggilan alat.
+- `metadata` meneruskan detail tambahan ke prompt izin dan hook `evaluate`.
+
+Aturan deny atau penolakan dengan umpan balik menolak dengan `Tool.Error` yang membawa alasannya, sehingga model melihatnya dan
+melanjutkan. Penolakan biasa mengakhiri langkah saat ini. Biarkan error ini merambat, bukan mengembalikannya sebagai output
+alat.
+
+Periksa atau selesaikan permintaan izin yang tertunda.
+
+```ts
+const pending = await ctx.permission.list({ sessionID })
+const request = await ctx.permission.get({ sessionID, requestID })
+await ctx.permission.reply({ sessionID, requestID, decision: "once" })
+```
+
+Ganti aturan izin bercakupan sesi. Aturan itu dievaluasi setelah aturan agen, dan
+aturan yang cocok terakhir yang menang. Sesi anak mewarisi aturan yang berlaku saat dibuat.
+
+```ts
+await ctx.session.update({
+  sessionID,
+  permissions: [{ action: "edit", resource: "/path/to/original/checkout/**", effect: "deny" }],
+})
+```
+
+### Sesi
+
+Buat atau baca sesi.
+
+```ts
+const created = await ctx.session.create({ title: "Review" })
+const session = await ctx.session.get({ sessionID })
+const messages = await ctx.session.context({ sessionID })
+```
+
+Daftar sesi satu halaman sekaligus. Untuk mendapatkan halaman berikutnya, teruskan `cursor.next` kembali sebagai `cursor`. Kursor mengingat filter
+Anda, jadi Anda tidak perlu mengulanginya.
+
+```ts
+const page = await ctx.session.list({ directory: ctx.location.directory, limit: 20 })
+const next = page.cursor.next ? await ctx.session.list({ cursor: page.cursor.next, limit: 20 }) : undefined
+```
+
+Ubah agen atau model yang dipakai permintaan berikutnya.
+
+```ts
+await ctx.session.switchAgent({ sessionID, agent: "build" })
+await ctx.session.switchModel({ sessionID, model: { providerID: "anthropic", id: "claude-sonnet-5-5" } })
+```
+
+Kirim prompt pengguna, permintaan generate sementara, perintah, atau pesan sintetis.
+
+```ts
+const prompt = await ctx.session.prompt({ sessionID, text: "Review the current changes" })
+const generated = await ctx.session.generate({ sessionID, prompt: "Summarize this project" })
+await ctx.session.command({ sessionID, name: "review", text: "--staged" })
+const synthetic = await ctx.session.synthetic({ sessionID, text: "Deployment completed" })
+```
+
+`generate` mengembalikan `text` bersama `tokens` dan `cost` pemanggilan, dengan bentuk yang sama seperti yang dilaporkan
+pesan asisten.
+
+Ganti nama, hentikan, atau tunggu sesi.
+
+```ts
+await ctx.session.update({ sessionID, title: "Review" })
+await ctx.session.interrupt({ sessionID, resume: false })
+await ctx.session.wait({ sessionID })
+```
+
+Hapus sesi sementara dengan `remove`. Penghapusan menghentikan eksekusi aktif dan menghapus sesi anak secara rekursif.
+
+```ts
+await ctx.session.remove({ sessionID })
+```
+
+Minta perangkuman dengan `compact`. Fungsi ini mengembalikan item inbox yang diterima, bukan ringkasan yang selesai; perangkuman berjalan di
+batas langkah berikutnya secara bawaan. Teruskan `delivery: "queue"` untuk mempertahankan urutan antrean.
+
+```ts
+const compaction = await ctx.session.compact({ sessionID })
+```
+
+Lampirkan, daftar, atau hapus entri instruksi sesi berkunci dengan `instructions.entry`. Entri ditampilkan sebagai blok `<context key="...">` di instruksi sesi, dan pembaruan atau penghapusan diumumkan di batas langkah berikutnya tanpa mengantre giliran pesan.
+
+```ts
+await ctx.session.instructions.entry.put({ sessionID, key: "deploy-target", value: "production" })
+const entries = await ctx.session.instructions.entry.list({ sessionID })
+await ctx.session.instructions.entry.remove({ sessionID, key: "deploy-target" })
+```
+
+Minta input terstruktur kepada pengguna dengan `form`. Formulir dimiliki oleh sesi tempat Anda membuatnya: `list` mengembalikan formulir yang tertunda, `get` menyertakan keadaan saat ini, dan `reply` atau `cancel` menyelesaikannya sekali. Jawaban diperiksa terhadap field formulir, dan `get`, `reply`, serta `cancel` hanya menemukan formulir milik `sessionID`.
+
+```ts
+const form = await ctx.session.form.create({
+  sessionID,
+  title: "Deploy target",
+  fields: [{ key: "region", type: "string", required: true }],
+})
+const pending = await ctx.session.form.list({ sessionID })
+const detail = await ctx.session.form.get({ sessionID, formID: form.id })
+await ctx.session.form.reply({ sessionID, formID: form.id, answer: { region: "us-east-1" } })
+// Or settle it without an answer:
+// await ctx.session.form.cancel({ sessionID, formID: form.id, message: "No longer needed" })
+```
+
+#### Referensi
+
+Skema: [`Session.Info`](/build/api#schema-Session.Info), [`Model.Ref`](/build/api#schema-Model.Ref),
+[`Session.Inbox.User`](/build/api#schema-Session.Inbox.User), [`Session.Inbox.Synthetic`](/build/api#schema-Session.Inbox.Synthetic),
+[`InstructionEntry.Info`](/build/api#schema-InstructionEntry.Info), [`Form.Info`](/build/api#schema-Form.Info),
+[`Form.Detail`](/build/api#schema-Form.Detail)
+
+```ts
+interface SessionContext {
+  create(input?: SessionCreateInput, requestOptions?: RequestOptions): Promise<SessionInfo>
+  get(input: SessionGetInput, requestOptions?: RequestOptions): Promise<SessionInfo>
+  remove(input: SessionRemoveInput, requestOptions?: RequestOptions): Promise<void>
+  context(input: SessionContextInput, requestOptions?: RequestOptions): Promise<readonly SessionMessageInfo[]>
+  form: {
+    list(input: SessionFormListInput, requestOptions?: RequestOptions): Promise<readonly FormInfo[]>
+    create(input: SessionFormCreateInput, requestOptions?: RequestOptions): Promise<FormInfo>
+    get(input: SessionFormGetInput, requestOptions?: RequestOptions): Promise<FormDetail>
+    reply(input: SessionFormReplyInput, requestOptions?: RequestOptions): Promise<void>
+    cancel(input: SessionFormCancelInput, requestOptions?: RequestOptions): Promise<void>
+  }
+  instructions: {
+    entry: {
+      list(
+        input: ExperimentalSessionInstructionsEntryListInput,
+        requestOptions?: RequestOptions,
+      ): Promise<readonly InstructionEntryInfo[]>
+      put(input: ExperimentalSessionInstructionsEntryPutInput, requestOptions?: RequestOptions): Promise<void>
+      remove(input: ExperimentalSessionInstructionsEntryRemoveInput, requestOptions?: RequestOptions): Promise<void>
+    }
+  }
+  switchAgent(input: SessionSwitchAgentInput, requestOptions?: RequestOptions): Promise<void>
+  switchModel(input: SessionSwitchModelInput, requestOptions?: RequestOptions): Promise<void>
+  update(input: SessionUpdateInput, requestOptions?: RequestOptions): Promise<void>
+  move(input: SessionMoveInput, requestOptions?: RequestOptions): Promise<void>
+  prompt(input: SessionPromptInput, requestOptions?: RequestOptions): Promise<SessionInboxUser>
+  generate(input: SessionGenerateInput, requestOptions?: RequestOptions): Promise<{ text: string }>
+  command(input: SessionCommandInput, requestOptions?: RequestOptions): Promise<void>
+  compact(input: SessionCompactInput, requestOptions?: RequestOptions): Promise<SessionInboxCompaction>
+  synthetic(input: SessionSyntheticInput, requestOptions?: RequestOptions): Promise<SessionInboxSynthetic>
+  interrupt(input: SessionInterruptInput, requestOptions?: RequestOptions): Promise<{ interrupted: boolean }>
+  wait(input: ExperimentalSessionWaitInput, requestOptions?: RequestOptions): Promise<void>
+}
+```
+
+### Keahlian
+
+Baca keahlian yang tersedia di suatu lokasi.
+
+```ts
+const skills = await ctx.skill.list()
+```
+
+Daftarkan transform untuk memeriksa, menambah, memperbarui, atau menghapus keahlian. `get(id)` mengembalikan entri editor saat ini, atau `undefined`
+jika keahlian tidak ada.
+
+```ts
+import { Skill } from "@opencode/plugin"
+
+await ctx.skill.transform((editor) => {
+  const skills = editor.list()
+  editor.add({
+    id: Skill.ID.make("review"),
+    name: Skill.Name.make("Review"),
+    description: "Review the current changes",
+    path: Skill.Info.fields.path.make("/workspace/.opencode/skills/review/SKILL.md"),
+    content: "Review the current changes for correctness and missing tests.",
+  })
+  const review = editor.get("review")
+  editor.update("review", (skill) => {
+    skill.autoinvoke = true
+  })
+  editor.remove("legacy")
+})
+```
+
+Muat ulang keahlian setelah state eksternal yang dipakai transform berubah.
+
+```ts
+await ctx.skill.reload()
+```
+
+#### Referensi
+
+Skema: [`Skill.Info`](/build/api#schema-Skill.Info)
+
+```ts
+interface SkillContext {
+  list(input?: SkillListInput, requestOptions?: RequestOptions): Promise<SkillListOutput>
+  transform(callback: (editor: SkillEditor) => void): Promise<Registration>
+  reload(): Promise<void>
+}
+
+interface SkillEditor {
+  list(): readonly SkillInfo[]
+  get(id: string): SkillInfo | undefined
+  add(skill: SkillInfo): void
+  update(id: string, update: (skill: SkillInfo) => void): void
+  remove(id: string): void
+}
+```
+
+### Penyimpanan
+
+Simpan, baca, atau hapus nilai JSON persisten yang bercakupan plugin.
+
+```ts
+await ctx.storage.set("settings", { strict: true })
+const settings = await ctx.storage.get("settings")
+await ctx.storage.remove("settings")
+```
+
+Pindai kunci berdasarkan prefiks dengan paginasi kursor opsional.
+
+```ts
+const page = await ctx.storage.scan({ prefix: "cache/", limit: 100 })
+const next = page.next
+```
+
+#### Referensi
+
+```ts
+interface StorageContext {
+  get(key: string): Promise<Json | undefined>
+  set(key: string, value: Json): Promise<void>
+  remove(key: string): Promise<void>
+  scan(options: StorageScanOptions): Promise<StorageScanResult>
+}
+
+interface StorageScanOptions {
+  prefix: string
+  after?: string
+  limit?: number
+}
+
+interface StorageScanResult {
+  entries: readonly { key: string; value: Json }[]
+  next?: string
+}
+```
+
+### Alat
+
+Baca alat yang saat ini terdaftar, setelah semua transform, di luar callback transform. Setiap alat memiliki `id`
+yang berisi nama efektifnya.
+
+```ts
+const tools = await ctx.tool.list()
+const read = tools.find((tool) => tool.id === "read")
+```
+
+Daftarkan, perbarui, dan hapus alat dengan transform sinkron, termasuk di plugin Promise. Muat data eksternal
+sebelum mendaftar atau memuat ulang. Registrasi valid berikutnya menimpa nama alat efektif yang sama.
+
+```ts
+const registration = await ctx.tool.transform((editor) => {
+  editor.namespace({
+    name: "acme",
+    description: "Customer account tools",
+  })
+  editor.add({
+    name: "greeting",
+    description: "Create a greeting",
+    input: {
+      type: "object",
+      properties: { name: { type: "string" } },
+      required: ["name"],
+      additionalProperties: false,
+    },
+    options: { namespace: "acme", codemode: true },
+    execute: async (input, context) => {
+      await context.progress({ status: "greeting" })
+      return { content: `Hello ${(input as { name: string }).name}!` }
+    },
+  })
+})
+```
+
+Executor alat Promise menerima `context.signal`. Teruskan ke pekerjaan yang dapat dibatalkan seperti `fetch` agar menghentikan Sesi
+juga menghentikan operasi yang mendasarinya.
+
+```ts
+execute: async ({ url }, context) => {
+  const response = await fetch(url, { signal: context.signal })
+  return { content: await response.text() }
+}
+```
+
+#### Input alat freeform
+
+Alat langsung dengan tepat satu field string wajib dapat membiarkan model menulis string itu tanpa pembungkus JSON. Atur `freeform` ke `{ type: "text" }`, `{ type: "regex", pattern }`, atau `{ type: "lark", grammar }`.
+
+```ts
+editor.add({
+  name: "ticket",
+  description: "Look up a ticket by ID",
+  options: { codemode: false },
+  input: Schema.Struct({ id: Schema.String }),
+  freeform: { type: "regex", pattern: "OPS-[0-9]+" },
+  execute: async ({ id }) => ({ content: await lookup(id) }),
+})
+```
+
+Jika API model terpilih mencantumkan `regex` di models.dev, model dapat menulis `OPS-42` secara langsung. Jika tidak, Core hanya menghilangkan `freeform`: model tetap memiliki alat `ticket` dan memanggilnya dengan `{"id":"OPS-42"}`. Daftar format yang tidak ada atau kosong berarti tidak ada dukungan freeform. Executor menerima `{ id }` dalam kedua kasus.
+
+Di dalam Code Mode (`codemode: true`), alat freeform menerima string secara langsung, seperti `await tools.ticket("OPS-42")`. `await tools.ticket({ id: "OPS-42" })` juga berfungsi.
+
+Panggil `reload()` setelah mengubah data sumber yang ditangkap callback. Muat ulang memutar ulang transform aktif tanpa
+mengubah urutannya; ini tidak menjalankan ulang setup plugin.
+
+```ts
+await ctx.tool.reload()
+```
+
+Gunakan `list()` dan `get()` untuk memeriksa alat yang saat ini ada di editor. Alat memiliki `id` yang berisi nama efektifnya,
+dan `get()` mengembalikan `undefined` jika ID tersebut tidak ada. Gunakan `update` dan `remove` dengan nama alat efektif,
+termasuk namespace-nya (`acme_greeting` di atas). Titik di namespace menjadi `_`, dan karakter di nama alat selain huruf, angka, `_`, dan `-` menjadi `_`. Nama yang tidak ada diabaikan; membuat alat memerlukan
+`add` dengan definisi lengkap. Pembaruan mempertahankan nama dan namespace. Tetapkan skema atau opsi baru untuk menggantinya
+alih-alih memutasi nilai bersarang. Pembaruan tidak valid dicatat di log dan membiarkan definisi sebelumnya tetap utuh.
+
+```ts
+await ctx.tool.transform((editor) => {
+  editor.update("acme_greeting", (tool) => {
+    tool.description = "Greet the user by name"
+  })
+  editor.remove("acme_obsolete")
+})
+```
+
+Pembaruan dan penghapusan diputar ulang secara berurutan bersama penambahan, termasuk setelah katalog MCP disegarkan. Membuang
+registrasinya menghapus perubahan itu dan membangun ulang dari transform yang tersisa.
+
+Buang registrasi untuk menghapus transform-nya dan membangun ulang dari transform yang tersisa, sehingga definisi sebelumnya
+yang ditimpa terlihat kembali. Pembuangan bersifat idempoten, dan menurunkan plugin juga membuang registrasinya.
+
+```ts
+await registration.dispose()
+```
+
+Setiap permintaan model menangkap snapshot alat yang stabil dan dapat dieksekusi. Transform, muat ulang, dan pembuangan berikutnya memengaruhi
+snapshot mendatang, bukan definisi, deskripsi namespace Code Mode, atau executor yang sudah ditangkap. Executor yang menutup
+atas data plugin yang dapat berubah tetap melihat data itu; tangkap nilai di dalam transform bila nilai itu harus tetap terikat pada
+definisi tersebut.
+
+#### Referensi
+
+Skema: [`Tool.Content`](/build/api#schema-Tool.Content), [`Tool.TextContent`](/build/api#schema-Tool.TextContent),
+[`Tool.FileContent`](/build/api#schema-Tool.FileContent)
+
+```ts
+interface ToolContext {
+  list(): Promise<readonly (ToolInfo & { readonly id: string })[]>
+  transform(callback: (editor: ToolEditor) => void): Promise<Registration>
+  reload(): Promise<void>
+}
+
+interface ToolEditor {
+  list(): readonly (ToolInfo & { readonly id: string })[]
+  get(id: string): (ToolInfo & { readonly id: string }) | undefined
+  namespace(namespace: { name: string; description: string }): void
+  add(tool: ToolInfo): void
+  update(id: string, update: (tool: Types.Mutable<ToolInfo>) => void): void
+  remove(id: string): void
+}
+```
+
+### VCS
+
+Baca informasi repositori, status salinan kerja, atau diff berkas.
+
+```ts
+const info = await ctx.vcs.get()
+const branches = await ctx.vcs.branch.list({ search: "feature", limit: 10 })
+const changes = await ctx.vcs.status()
+const diff = await ctx.vcs.diff({ mode: "working", context: 3 })
+```
+
+Daftarkan penyedia VCS bercakupan lokasi dengan transform. Penyedia yang cocok dengan jenis repositori yang terdeteksi dipilih
+otomatis; gunakan `editor.default.set` untuk memilih penyedia lain.
+
+```ts
+await ctx.vcs.transform((editor) => {
+  editor.add({
+    id: "custom",
+    name: "Custom VCS",
+    info: async () => ({ branch: { current: "feature", default: "main" } }),
+    branches: async (input, { signal }) => readBranches(input, signal),
+    status: async (scope, { signal }) => readStatus(scope.worktree, signal),
+    diff: async (input, { signal }) => readDiff(input, signal),
+  })
+  editor.default.set("custom")
+})
+```
+
+Callback penyedia menerima lokasi saat ini, akar salinan kerja, akar proyek kanonis, dan penyimpanan repositori
+opsional. Callback diff juga menerima mode terpilih, konteks yang diminta, dan anggaran byte output. Penemuan repositori
+tetap memakai detektor Git dan Mercurial bawaan OpenCode.
+
+Penyedia dapat secara opsional mengimplementasikan `init(scope, { signal })` untuk membuat repositori di `scope.worktree`. Inisialisasi
+memilih penyedia berdasarkan ID (Git secara bawaan), bukan berdasarkan jenis repositori yang terdeteksi. Daftarkan penyedia dengan `init` bahkan
+jika lokasi belum memiliki repositori; OpenCode memeriksa bahwa direktori ada dan belum memiliki repositori sebelum memanggilnya,
+lalu menemukan ulang proyek. Format repositori baru tetap memerlukan dukungan penemuan di luar callback ini.
+
+#### Referensi
+
+Skema: [`Vcs.Info`](/build/api#schema-Vcs.Info), [`Vcs.FileStatus`](/build/api#schema-Vcs.FileStatus),
+[`FileDiff.Info`](/build/api#schema-FileDiff.Info)
+
+```ts
+interface VcsContext {
+  get(input?: VcsGetInput, requestOptions?: RequestOptions): Promise<VcsGetOutput>
+  branch: {
+    list(input?: VcsBranchListInput, requestOptions?: RequestOptions): Promise<VcsBranchListOutput>
+  }
+  status(input?: VcsStatusInput, requestOptions?: RequestOptions): Promise<VcsStatusOutput>
+  diff(input: VcsDiffInput, requestOptions?: RequestOptions): Promise<VcsDiffOutput>
+  transform(callback: (editor: VcsEditor) => void): Promise<Registration>
+  reload(): Promise<void>
+}
+
+interface VcsEditor {
+  add(definition: VcsDefinition): void
+  default: {
+    get(): string | undefined
+    set(providerID: string): void
+  }
+}
+
+interface VcsDefinition {
+  init?(scope: VcsScope, context: { signal: AbortSignal }): Promise<void>
+  // Existing info, branches, status, and diff callbacks are required.
+}
+```
+
+### Worktree
+
+Daftarkan strategi worktree lokal dengan siklus hidup plugin biasa. Modul implementasi dalam contoh ini memiliki
+validasi opsi dan operasi `create`, `remove`, serta `list` milik backend.
+
+```ts title="plugins/worktrees/index.ts"
+import { Plugin } from "@opencode/plugin"
+import { makeStrategy } from "./strategy"
+
+export default Plugin.define({
+  id: "company.worktrees",
+  async setup(ctx) {
+    const strategy = makeStrategy(ctx.options)
+    await ctx.worktree.transform((editor) => {
+      editor.add(strategy)
+    })
+  },
+})
+```
+
+Muat plugin melalui `plugins` dan konfigurasikan tujuan bersamanya secara terpisah:
+
+```jsonc title="opencode.jsonc"
+{
+  "worktree": { "directory": "../worktrees" },
+  "plugins": [{ "package": "./plugins/worktrees", "options": {} }],
+}
+```
+
+- Menambahkan strategi memilihnya secara otomatis. Registrasi aktif terakhir yang menang; konfigurasi pemilihan strategi tidak diperlukan.
+- Membuang registrasinya atau menurunkan plugin memulihkan implementasi sebelumnya, pada akhirnya strategi Git bawaan.
+- `reload()` memutar ulang transform setelah input yang ditangkap berubah; ini tidak menjalankan ulang setup plugin.
+- Kegagalan pembuatan tidak mencoba ulang melalui Git. Worktree yang ada mempertahankan pemilik yang tercatat bahkan saat bawaan berubah.
+- Strategi mengelola direktori lokal. Penyediaan ruang kerja remote bukan bagian dari antarmuka ini.
+
+#### Operasi
+
+Konteks plugin menyajikan operasi worktree berbasis proyek yang sama dengan klien. Setiap operasi memerlukan
+`projectID`. `list` hanya membaca inventaris tersimpan, termasuk checkout yang diketahui dari proyek yang sama; ini tidak memuat
+konfigurasi, menjalankan plugin, atau menemukan perubahan sistem berkas.
+
+```ts
+const projectID = ctx.location.project.id
+const created = await ctx.worktree.create({ projectID, name: "task" })
+const inventory = await ctx.worktree.list({ projectID })
+await ctx.worktree.refresh({ projectID })
+await ctx.worktree.remove({ projectID, directory: created.directory, force: false })
+```
+
+Create memuat konfigurasi dan plugin dari direktori `canonical` tersimpan proyek dan memakai strategi yang dipilihnya.
+Operasi ini menerima `directory` induk opsional, `from` sumber, `branch` awal, dan `name` opsional.
+Sumber bawaannya adalah checkout kanonis, dan override `from` harus milik proyek tersebut. Memilih sumber
+tidak mengubah akar konfigurasi.
+Ref awal yang diberikan harus didukung strategi terpilih;
+operasi snapshot native Rift, misalnya, tidak memiliki opsi pemilihan ref.
+
+Create dan refresh menunggu plugin checkout kanonis aktif. Panggilan yang dilakukan selama setup plugin checkout tersebut
+melihat registrasi yang sudah ada sejauh itu dan tidak menunggu aktivasinya sendiri.
+
+Remove memuat konfigurasi kanonis dan mengaktifkan pluginnya, lalu memakai strategi worktree yang tercatat, bukan
+bawaan yang saat ini dipilih. Pemilik tercatat yang tidak tersedia menghasilkan error. Tujuan worktree dapat berada di tempat lain:
+
+```ts
+await ctx.worktree.remove({
+  directory: "/worktrees/task",
+  projectID,
+  force: false,
+})
+```
+
+Pemilik yang tidak ada membuat penghapusan gagal, bukan mundur ke Git. Strategi dapat melempar `new Worktree.OperationError({
+message: "Uncommitted changes", forceRequired: true })`, dengan mengimpor `Worktree` dari `@opencode/plugin`, untuk meminta
+konfirmasi paksa tanpa bergantung pada error Core atau Git.
+
+Refresh memuat konfigurasi kanonis dan meminta semua strategi yang tersedia untuk menemukan worktree di seluruh akar checkout yang diketahui.
+Operasi ini menggabungkan hasil, mempertahankan kepemilikan tercatat, dan memangkas direktori yang hilang. Sumber penemuan yang gagal dicatat
+saat sumber lain berlanjut. Direktori yang ada tetap tersimpan meskipun tidak ada strategi tersedia yang melaporkannya. Pantau
+`worktree.updated` dan panggil `list` lagi untuk membaca inventaris yang berubah.
+
+```ts
+await ctx.worktree.refresh({ projectID })
+```
+
+#### Referensi
+
+Implementasi menerima tujuan yang disarankan setelah penamaan dan penanganan bentrok. Kembalikan direktori sebenarnya dari
+`create`; direktori itu dapat berbeda jika backend memerlukan tata letaknya sendiri. OpenCode menyelesaikan jalur yang dikembalikan dan memakainya untuk
+inventaris, perintah mulai, dan hasil API. Direktori yang dikembalikan harus ada.
+
+Strategi yang memilih tujuan lain menangani bentrok nama di sana. OpenCode tetap membuat direktori induk yang disarankan
+sebelum memanggil strategi. `list` harus melaporkan hanya direktori yang dimiliki strategi, ditambah akar repositori mana pun.
+
+```ts
+interface WorktreeDefinition {
+  readonly id: string
+  create(
+    input: { sourceDirectory: string; directory: string; branch?: string },
+    context: { signal: AbortSignal },
+  ): Promise<{ directory: string }>
+  remove(input: { directory: string; force: boolean }, context: { signal: AbortSignal }): Promise<void>
+  list(
+    sourceDirectory: string,
+    context: { signal: AbortSignal },
+  ): Promise<readonly { directory: string; type: "root" | "worktree" }[]>
+}
+
+interface WorktreeEditor {
+  add(definition: WorktreeDefinition): void
+}
+
+interface WorktreeDomain extends WorktreeApi {
+  transform(callback: (editor: WorktreeEditor) => void): Promise<Registration>
+  reload(): Promise<void>
+}
+```
+
+Callback Promise harus bekerja sama dengan pembatalan `signal`. Callback Effect mengembalikan Effect dan memakai interupsi Effect
+sebagai gantinya. Registrasi tetap bercakupan runtime plugin; operasi proyek memakai registry checkout kanonis.
+Adaptor konfigurasi Core mengisi pengaturan direktori ke registry tersebut.
+
+### Websearch
+
+Daftar penyedia websearch atau jalankan kueri melalui penyedia terpilih.
+
+```ts
+const providers = await ctx.websearch.providers()
+const results = await ctx.websearch.query({ query: "OpenCode plugins", providerID: "internal" })
+```
+
+Daftarkan penyedia dan pilih penyedia bawaan dengan transform.
+
+```ts
+await ctx.websearch.transform((editor) => {
+  editor.add({
+    id: "internal",
+    name: "Internal search",
+    execute: async ({ query }, { signal }) => {
+      const response = await fetch(`https://search.example.com?q=${encodeURIComponent(query)}`, { signal })
+      const result = (await response.json()) as { url: string; title: string; content: string }
+      return [{ url: result.url, title: result.title, content: result.content, time: {} }]
+    },
+  })
+  editor.default.set("internal")
+})
+```
+
+Nonaktifkan websearch dengan memilih `false`, atau muat ulang penyedia setelah state eksternal berubah.
+
+```ts
+await ctx.websearch.transform((editor) => editor.default.set(false))
+await ctx.websearch.reload()
+```
+
+#### Referensi
+
+Skema: [`WebSearch.Provider`](/build/api#schema-WebSearch.Provider), [`WebSearch.Result`](/build/api#schema-WebSearch.Result)
+
+```ts
+interface WebSearchContext {
+  providers(input?: WebsearchProvidersInput, requestOptions?: RequestOptions): Promise<WebsearchProvidersOutput>
+  query(input: WebsearchQueryInput, requestOptions?: RequestOptions): Promise<WebsearchQueryOutput>
+  transform(callback: (editor: WebSearchEditor) => void): Promise<Registration>
+  reload(): Promise<void>
+}
+
+interface WebSearchEditor {
+  add(provider: WebSearchDefinition): void
+  default: {
+    get(): string | false | undefined
+    set(providerID: string | false): void
+  }
+}
+```
+
+### Peristiwa
+
+Berlangganan ke aliran peristiwa publik server yang terhubung. Batalkan aliran selama pembersihan plugin. Teruskan `types`, misalnya `ctx.event.subscribe({ types: ["config.updated"] })`, untuk hanya menerima jenis peristiwa tersebut; peristiwanya bertipe sesuai. Plugin berjalan di dalam server, jadi tidak seperti klien SDK, plugin tidak pernah menerima `server.connected`. Nama jenis yang tidak dikenal diabaikan dengan peringatan di log server.
+
+```ts
+const controller = new AbortController()
+void (async () => {
+  for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
+    console.log(event.type)
+  }
+})()
+return () => controller.abort()
+```
+
+#### Referensi
+
+Skema: [`V2EventEncoded`](/build/api#schema-V2EventEncoded)
+
+```ts
+type EventType = Exclude<OpenCodeEvent["type"], "server.connected">
+
+interface EventContext {
+  subscribe<Type extends EventType = EventType>(options?: {
+    types?: Type[]
+    signal?: AbortSignal
+  }): AsyncIterable<Extract<OpenCodeEvent, { type: Type }>>
+}
+```
+
+## Hook
+
+Hook mencegat operasi langsung. Daftarkan hook di domainnya dan buang
+registrasi yang dikembalikan saat tidak lagi diperlukan.
+
+```ts
+const registration = await ctx.session.hook("context", () => {})
+await registration.dispose()
+```
+
+Beberapa plugin dapat mendaftarkan hook yang sama. OpenCode menjalankannya dalam urutan plugin,
+sehingga hook berikutnya melihat perubahan yang dibuat hook sebelumnya.
+
+### Sesi
+
+Hook sesi mencegat penerimaan prompt, pemanggilan model, HTTP native, dan percobaan ulang.
+
+#### Fork
+
+Hook `fork` berjalan setelah OpenCode menyalin riwayat dan sebelum pemanggilan fork kembali. `sessionID` mengidentifikasi sesi baru.
+
+```ts
+await ctx.session.hook("fork", ({ sessionID }) => console.log(sessionID))
+```
+
+#### Penerimaan prompt
+
+Cegat prompt pengguna yang masuk sebelum resolusi lampiran dan keahlian serta penerimaan inbox persisten:
+
+```ts
+await ctx.session.hook("prompt", (event) => {
+  event.prompt.text = event.prompt.text.replaceAll("company-secret", "[redacted]")
+  event.prompt.files ??= []
+  event.prompt.files.push({ uri: "file:///project/policy.md" })
+  event.metadata = { ...event.metadata, source: "company-policy" }
+  event.delivery = "queue"
+})
+```
+
+Hook menerima draf miliknya sendiri yang dapat diubah:
+
+- `prompt` berisi `text`, `files`, sebutan agen di `agents`, dan `skills` terpilih.
+- `metadata` berisi metadata penerimaan yang ditetapkan aplikasi.
+- `delivery` bawaannya `"steer"` dan dapat diubah ke `"queue"`.
+- ID sesi dan pesan bersifat readonly; hook tidak dapat mengalihkan penerimaan.
+
+Berkas dan keahlian yang ditambahkan hook mengikuti jalur resolusi dan validasi biasa. Saat menulis ulang teks, perbarui atau hapus offset `mention` lampiran yang tidak lagi cocok. Sebutan agen tidak mengganti agen aktif sesi.
+
+Hook prompt berjalan dengan kondisi berikut:
+
+- Hook berjalan dalam urutan registrasi setelah plugin lokasi sesi siap.
+- Perintah yang mengirim melalui `session.prompt` menjalankan hook.
+- Pesan sintetis, pesan shell, kontrol perangkuman, dan kontrol pindah tidak menjalankannya.
+- Hook berjalan sekali selama penerimaan, bukan sebelum setiap pemanggilan model.
+- Pembatasan cakupan penyedia tidak tersedia karena resolusi model terjadi setelah penerimaan.
+
+Hasil edit menjadi input pengguna kanonis yang tersimpan. Jika persiapan gagal atau
+terinterupsi, OpenCode tidak menerima prompt.
+
+Buat hook prompt aman untuk percobaan ulang. Hook bukan batas efek samping tepat satu kali:
+
+- Mencoba ulang ID yang sudah tertunda atau terkirim mengembalikan penerimaan asli tanpa menjalankan ulang hook.
+- Pengiriman bersamaan dapat menjalankan hook lebih dari sekali, tetapi hanya penerimaan berhasil pertama yang menang.
+- Hook prompt mengubah input dan tidak menyajikan API penolakan bertipe.
+
+#### Permintaan model
+
+Ubah instruksi sistem, pesan, alat, atau opsi permintaan yang sudah dirangkai tepat sebelum pengiriman ke model. Setiap
+jenis permintaan yang dikeluarkan sesi memiliki hook sendiri, sehingga plugin dapat memperlakukan loop agen dan permintaan tambahan secara
+berbeda:
+
+- `context` berjalan untuk loop agen, termasuk kelanjutan yang digerakkan alat.
+- `compaction` berjalan untuk ringkasan titik pemeriksaan. `messages` adalah transkrip yang diringkas; OpenCode menambahkan
+  prompt ringkasannya setelah hook berjalan. Atur `result` untuk mencatat perangkuman sendiri dan melewati pemanggilan model; isinya
+  memakai field yang sama dengan pesan perangkuman yang selesai.
+- `generate` berjalan untuk panggilan `ctx.session.generate` yang sementara.
+- `title` berjalan untuk pembuatan judul. Hook ini tidak memiliki `agent` atau `tools`. Atur `result` untuk menyediakan judul sendiri.
+
+```ts
+await ctx.session.hook("context", (event) => {
+  event.system.push({ type: "text", text: "Keep the review focused on correctness." })
+  delete event.tools.write
+  event.options.temperature = 0.2
+  event.options.maxTokens = 8_000
+})
+
+await ctx.session.hook("compaction", async (event) => {
+  event.result = { summary: await summarize(event.messages) }
+})
+```
+
+Perubahan hanya memengaruhi pemanggilan model yang keluar, bukan riwayat atau konfigurasi yang tersimpan. Hook yang harus berlaku untuk
+setiap permintaan harus mendaftar untuk setiap jenis.
+
+Pesan di hook `context`, `compaction`, dan `generate` membawa `metadata` pesan tersimpannya, hanya-baca
+(misalnya, apa yang diatur hook `prompt`). Metadata itu tidak dikirim ke model.
+
+Bagian `system` yang memuat instruksi OpenCode juga mencantumkan setiap sumber di `metadata.experimental.instructions` sebagai
+`{ key, text }`, seperti `core/date` atau `core/environment`, sehingga hook dapat membedakan sumbernya. Daftar itu salinan:
+mengedit `text` bagian tersebut tidak memperbaruinya. Ini eksperimental dan dapat berubah.
+
+Override permintaan mengikuti aturan berikut:
+
+- `options` dimulai kosong untuk setiap pemanggilan model; isinya tidak memuat pengaturan model yang telah diselesaikan.
+- Kunci bertipe adalah pengaturan generasi; kunci lain diteruskan ke protokol terpilih sebagai opsi penyedia.
+- Hook berjalan dalam urutan registrasi dan melihat override yang dibuat hook sebelumnya.
+- Override permintaan lebih diutamakan daripada default model, yang lebih diutamakan daripada default rute.
+- Objek opsi penyedia digabungkan secara rekursif; array dan nilai skalar menggantikan nilai sebelumnya.
+- Menghapus override atau mengaturnya ke `undefined` kembali ke default terkonfigurasi, bukan menghapusnya.
+- Overlay body HTTP mentah diterapkan setelah penurunan protokol dan dapat menimpa field yang dihasilkan.
+
+#### Opsi penyedia
+
+Opsi penyedia memakai nama opsi semantik protokol terpilih, bukan field body HTTP mentah. Batasi pengaturan khusus penyedia
+ke penyedia yang cocok. Misalnya, OpenAI Responses memakai `reasoningEffort`:
+
+```ts
+await ctx.session.hook(
+  "context",
+  (event) => {
+    event.options.reasoningEffort = "high"
+  },
+  { providerID: "openai" },
+)
+```
+
+Opsi generasi bergantung pada protokol dan model terpilih:
+
+- `maxTokens` adalah batas token output semantik.
+- Gemini mendukung `topK`; OpenAI Responses tidak menyajikannya.
+
+#### Resolusi model
+
+Eksperimental. Berjalan setiap kali Sesi menyelesaikan model untuk suatu permintaan, sebelum apa pun dibangun untuknya. `model` dimulai
+sebagai model terpilih; ubah untuk melayani permintaan ini dengan model lain dari penyedia yang sama, termasuk model yang tersembunyi
+dari pemilih model. Sesi mempertahankan model terpilihnya; permintaan dan pesan asisten memakai model baru.
+`kind` menyebut permintaan mana yang sedang diselesaikan, sehingga router dapat melewati judul atau merutekan ulang setelah perangkuman. Model dari
+penyedia lain gagal sebagai tidak tersedia.
+
+```ts
+await ctx.session.hook(
+  "experimental.model.resolve",
+  (event) => {
+    if (event.model.id === "auto" && event.kind !== "title")
+      event.model = { providerID: event.model.providerID, id: pick(event.sessionID) }
+  },
+  { providerID: "acme" },
+)
+```
+
+#### Permintaan model
+
+Ubah pengaturan permintaan model dan secara opsional batasi hook ke satu penyedia. Peristiwanya membawa `kind`
+yang sama dengan hook HTTP di bawah.
+
+```ts
+await ctx.session.hook(
+  "model.request",
+  (event) => {
+    event.headers["x-plugin"] = "review"
+  },
+  { providerID: "anthropic" },
+)
+```
+
+#### HTTP native
+
+Ubah permintaan atau respons penyedia native. Body-nya berupa stream sekali pakai; kloning atau ganti body sebelum membacanya.
+
+Kedua hook berjalan untuk setiap permintaan yang dikeluarkan sesi. `event.kind` menyebut alur mana yang mengeluarkannya: `"primary"` untuk loop
+agen, `"compaction"` untuk ringkasan titik pemeriksaan, `"title"` untuk pembuatan judul, dan `"generate"` untuk panggilan sementara
+`ctx.session.generate`. Gunakan ini, bukan ID agen, untuk membedakan permintaan tambahan.
+
+```ts
+await ctx.session.hook("http.request", (event) => {
+  event.request.headers.set("x-session-id", event.sessionID)
+  if (event.kind === "title") event.request.headers.set("x-priority", "background")
+})
+
+await ctx.session.hook("http.response", (event) => {
+  event.response = new Response(event.response.body, {
+    status: event.response.status,
+    headers: { ...Object.fromEntries(event.response.headers), "x-plugin": "review" },
+  })
+})
+```
+
+#### WebSocket native (eksperimental)
+
+Penyedia yang men-streaming melalui WebSocket membuka satu koneksi per sesi dan memakainya ulang di seluruh permintaan, sehingga
+`http.request` dan `http.response` tidak pernah melihat lalu lintas itu. Hook `experimental.ws.handshake` berjalan sekali per pemanggilan
+model sebelum koneksi dipilih. Hook ini membawa `sessionID`, `agent`, `model`, dan `kind` yang sama dengan hook HTTP,
+ditambah `url` dan `headers` koneksi. Mengubah `url` atau `headers` mengubah soket yang dipakai permintaan, sehingga
+token bearer yang dirotasi membuka kembali koneksi.
+
+Hook HTTP tetap berjalan untuk setiap permintaan HTTP, termasuk permintaan yang menjadi fallback rute WebSocket.
+
+```ts
+await ctx.session.hook(
+  "experimental.ws.handshake",
+  async (event) => {
+    event.headers.authorization = `Bearer ${await mintToken(event.url)}`
+    delete event.headers["api-key"]
+  },
+  { providerID: "azure" },
+)
+```
+
+`experimental.ws.send` dan `experimental.ws.receive` menyajikan frame-nya sendiri, padanan WebSocket dari
+mengedit body permintaan atau respons HTTP. `send` berjalan setelah driver penyedia membangun frame keluar dan sebelum frame
+ditulis; `receive` berjalan pada setiap frame masuk sebelum driver mengamatinya. Keduanya membawa frame sebagai string dan
+mengirim apa pun yang ada di `frame` saat hook kembali.
+
+OpenCode tidak memvalidasi frame yang ditulis ulang. Driver melacak state dari balasan penyedia, jadi penulisan ulang yang
+mengubah makna protokol menjadi tanggung jawab plugin, sama seperti body HTTP yang ditulis ulang.
+
+```ts
+await ctx.session.hook(
+  "experimental.ws.send",
+  (event) => {
+    const body = JSON.parse(event.frame)
+    if (body.type === "response.create") body.metadata = { ...body.metadata, session: event.sessionID }
+    event.frame = JSON.stringify(body)
+  },
+  { providerID: "openai" },
+)
+
+await ctx.session.hook("experimental.ws.receive", (event) => {
+  if (event.frame.includes('"type":"error"')) console.error(event.frame)
+})
+```
+
+Hook ini eksperimental dan nama atau bentuknya dapat berubah.
+
+#### Kebijakan percobaan ulang
+
+Timpa keputusan percobaan ulang untuk kegagalan penyedia atau ganti jedanya dalam milidetik. Hook berjalan setelah OpenCode
+mengklasifikasikan kegagalan dan mengusulkan kebijakannya, tetapi sebelum percobaan ulang dijadwalkan. Hook tidak menyajikan bagaimana OpenCode
+secara internal melakukan percobaan berikutnya.
+
+```ts
+await ctx.session.hook("retry", (event) => {
+  if (event.error.status === 429) {
+    event.decision = { retry: true, delay: 10_000 }
+    return
+  }
+  if (event.error.type === "provider.invalid-request" && event.attempt === 2) {
+    event.decision = { retry: true, delay: 0 }
+    return
+  }
+  if (event.attempt >= 3) event.decision = { retry: false }
+})
+```
+
+Hook percobaan ulang dapat mengubah `decision` awal OpenCode dengan membuat kegagalan terminal
+dapat dicoba ulang atau memveto percobaan ulang yang diusulkan.
+
+Keputusan percobaan ulang mengikuti aturan berikut:
+
+- Beberapa hook berjalan dalam urutan registrasi, dan hook berikutnya melihat keputusan saat ini.
+- Batas maksimum percobaan bawaan tetap menjadi batas keras.
+- `attempt` adalah percobaan fisik yang sedang dipertimbangkan. Permintaan awal adalah `1`, jadi percobaan ulang pertama adalah `2`.
+- Jeda tidak valid seperti `NaN`, tak hingga, atau nilai negatif kembali ke jeda yang dihitung.
+- Pemulihan luapan konteks terpisah karena merangkum percakapan alih-alih mencoba ulang permintaan yang sama.
+
+#### Referensi sesi
+
+```ts
+import type { SessionPrompt } from "@opencode/plugin/promise/session"
+
+interface SessionHooks {
+  prompt: SessionPrompt
+  context: SessionContextHook
+  compaction: SessionContextHook & { result?: SessionCompactionResult }
+  generate: SessionContextHook
+  title: SessionRequestHook & { result?: string }
+  "experimental.model.resolve": SessionModelResolveHook
+  "model.request": SessionModelRequestHook
+  "http.request": SessionHttpRequestHook
+  "http.response": SessionHttpResponseHook
+  "experimental.ws.handshake": SessionWebSocketHandshakeHook
+  "experimental.ws.send": SessionWebSocketSendHook
+  "experimental.ws.receive": SessionWebSocketReceiveHook
+  retry: SessionRetryHook
+}
+
+interface SessionModelResolveHook {
+  readonly sessionID: string
+  readonly agent: string
+  readonly kind: "primary" | "compaction" | "title" | "generate"
+  model: { providerID: string; id: string; variant?: string }
+}
+
+interface SessionWebSocketHandshakeHook {
+  readonly sessionID: string
+  readonly agent: string
+  readonly model: { providerID: string; id: string; variant?: string }
+  readonly kind: "primary" | "compaction" | "title" | "generate"
+  url: string
+  headers: Record<string, string>
+}
+
+interface SessionWebSocketSendHook {
+  readonly sessionID: string
+  readonly agent: string
+  readonly model: { providerID: string; id: string; variant?: string }
+  readonly kind: "primary" | "compaction" | "title" | "generate"
+  frame: string
+}
+
+interface SessionWebSocketReceiveHook {
+  readonly sessionID: string
+  readonly agent: string
+  readonly model: { providerID: string; id: string; variant?: string }
+  readonly kind: "primary" | "compaction" | "title" | "generate"
+  frame: string
+}
+
+type RetryDecision = { retry: false } | { retry: true; delay: number }
+
+interface SessionRetryHook {
+  readonly sessionID: string
+  readonly agent: string
+  readonly model: { providerID: string; id: string; variant?: string }
+  readonly error: { type: string; message: string; status?: number }
+  readonly attempt: number
+  decision: RetryDecision
+}
+
+interface SessionRequestHook {
+  readonly sessionID: string
+  readonly model: { providerID: string; id: string; variant?: string }
+  system: SystemPart[]
+  messages: Message[]
+  options: {
+    maxTokens?: number
+    temperature?: number
+    topP?: number
+    topK?: number
+    frequencyPenalty?: number
+    presencePenalty?: number
+    seed?: number
+    stop?: string[]
+  } & Record<string, unknown>
+}
+
+interface SessionContextHook extends SessionRequestHook {
+  readonly agent: string
+  tools: Record<string, { description: string; input: JsonSchema }>
+}
+
+interface SessionCompactionResult {
+  summary: string
+  native?: Record<string, unknown>
+  metadata?: Record<string, unknown>
+  tokens?: TokenUsage
+}
+
+interface SessionHookContext {
+  hook<Name extends keyof SessionHooks>(
+    name: Name,
+    callback: (event: SessionHooks[Name]) => Promise<void> | void,
+    options?: Name extends "prompt" ? never : { providerID?: string },
+  ): Promise<Registration>
+}
+```
+
+### Izin
+
+Tinjau keputusan izin setelah aturan terkonfigurasi dievaluasi dan sebelum
+tindakan berjalan atau prompt izin diterbitkan.
+
+```ts
+await ctx.permission.hook("evaluate", async (event) => {
+  if (event.action === "read") return
+
+  const messages = await ctx.session.context({ sessionID: event.sessionID })
+  const review = await ctx.generate.text({
+    model: { providerID: "anthropic", id: "claude-sonnet-5-5" },
+    prompt: buildSafetyPrompt({ messages, action: event.action, resources: event.resources }),
+  })
+  const decision = parseDecision(review.text)
+
+  event.effect = decision.effect
+  event.message = decision.reason
+})
+```
+
+Hook izin mengikuti aturan berikut:
+
+- Hook berjalan untuk keputusan `allow` dan `ask`.
+- `deny` terkonfigurasi yang eksplisit bersifat final dan tidak memanggil hook.
+- Hook dapat mengubah `effect` ke `allow`, `ask`, atau `deny`.
+- `message` muncul di permintaan izin yang dieskalasi atau menjadi alasan penolakan.
+
+#### Referensi
+
+```ts
+interface PermissionEvaluation {
+  readonly sessionID: string
+  readonly agent?: string
+  readonly action: string
+  readonly resources: readonly string[]
+  readonly metadata?: Record<string, unknown>
+  readonly source?: { type: "tool"; messageID: string; id: string }
+  effect: "allow" | "ask" | "deny"
+  message?: string
+}
+```
+
+### Push (eksperimental)
+
+Kirim notifikasi ponsel Anda sendiri, dan edit atau buang notifikasi apa pun sebelum OpenCode mengirimnya. Hook `send`
+berjalan sekali per notifikasi yang dikirim OpenCode, untuk plugin di lokasi sesi tingkat atas, dan hanya selama
+lokasi itu berjalan. Notifikasi milik plugin sendiri menjalankan hook lokasi plugin pengirim.
+
+```ts
+await ctx.experimental.push.hook("send", (event) => {
+  if (event.type === "turn" && event.data.outcome === "succeeded") event.skip = true
+  if (event.type === "turn" && event.data.outcome === "failed") event.attention = true
+  event.title = `[work] ${event.title}`
+})
+```
+
+Hook push mengikuti aturan berikut:
+
+- Hanya `title`, `body`, `attention`, `data`, dan `skip` yang dapat diubah; perubahan pada field lain diabaikan. Atur
+  `skip` ke `true` agar notifikasi tidak dikirim, atau `attention` ke `true` agar juga menjangkau ponsel yang hanya menginginkan
+  notifikasi yang membutuhkan orang tersebut.
+- Untuk `type` yang dikenalnya, ponsel membangun tampilannya dari `data` dan kembali ke `title` serta `body`, jadi mengubah tampilan
+  jenis yang dikenal berarti mengedit `data`. Ganti objeknya: `event.data = { ...event.data, text: summary }`.
+- Hook berjalan sebelum pemeriksaan jeda dan level notifikasi, jadi hook dapat berjalan untuk notifikasi yang tidak diterima ponsel mana pun.
+- Hook yang melempar error membuang notifikasi tersebut.
+- Notifikasi yang dibersihkan saat hook-nya masih berjalan tidak dikirim: permintaannya sudah dijawab, gilirannya yang selesai sudah
+  dilihat atau diikuti prompt baru, atau sesinya diarsipkan maupun dihapus.
+
+Untuk mengirim notifikasi, sebut sesinya; mengetuk notifikasi akan membukanya. Mengirim `id` yang sama lagi, untuk sesi
+mana pun, menggantikan notifikasi di ponsel.
+
+```ts
+await ctx.experimental.push.send({
+  id: "ci-failed-123",
+  sessionID: session.id,
+  body: "3 tests failed on main",
+  attention: true, // also reaches phones whose level is "attention"; defaults to false
+})
+
+await ctx.experimental.push.clear(["ci-failed-123"])
+```
+
+Pengiriman mengikuti aturan berikut:
+
+- OpenCode mengisi sisanya: `type` adalah `"plugin"`, `title` bawaannya judul sesi, dan `data` kosong.
+- Sesi yang tidak dikenal membuat `send` gagal. Jika tidak ada ponsel terdaftar, tidak terjadi apa-apa. Selain itu, notifikasi melewati
+  jeda, level notifikasi, dan bel sesi seperti notifikasi OpenCode sendiri.
+- `send` menjalankan hook `send` di lokasi plugin Anda sendiri, termasuk milik Anda, dan menunggunya. Hook tersebut dapat mengubah
+  field yang sama seperti pada notifikasi OpenCode, dan pembersihan saat hook berjalan tidak menghentikan notifikasi. Hook yang
+  melempar error membuat `send` gagal.
+- Hook `send` yang memanggil `send` untuk setiap notifikasi akan berulang selamanya.
+- OpenCode membersihkan notifikasi plugin hanya saat sesinya diarsipkan atau dihapus, atau saat OpenCode membersihkan id itu
+  untuk alasannya sendiri, seperti yang dilakukan pada id sesi saat prompt baru. Panggil `clear` saat notifikasi tidak lagi berlaku.
+  `clear` menerima id apa pun, termasuk milik OpenCode sendiri.
+
+#### Referensi
+
+```ts
+interface ExperimentalPushContext {
+  hook(name: "send", callback: (event: PushSend) => Promise<void> | void): Promise<Registration>
+  send(notification: PushNotification): Promise<void>
+  clear(ids: ReadonlyArray<string>): Promise<void>
+}
+
+interface PushNotification {
+  readonly id: string
+  readonly sessionID: string
+  readonly title?: string
+  readonly body: string
+  readonly attention?: boolean
+}
+
+interface PushSend {
+  readonly id: string
+  readonly type: "turn" | "form" | "permission" | "plugin"
+  readonly sessionID: string
+  readonly directory: string
+  readonly time: number
+  attention: boolean
+  // What the phone app needs to show and answer the notification. The fields depend on `type`; see `Push.Data` in
+  // `@opencode/schema/push`.
+  data: Push.Data
+  title: string
+  body: string
+  skip: boolean
+}
+```
+
+### Shell
+
+Ubah perintah shell, direktori kerja, batas waktu, eksekutabel, atau variabel lingkungan sebelum eksekusi.
+
+```ts
+await ctx.shell.hook("create.before", (event) => {
+  event.timeout = Math.min(event.timeout, 60_000)
+  event.env.COMPANY_ENV = "development"
+})
+```
+
+#### Referensi
+
+```ts
+interface ShellHookContext {
+  hook(name: "create.before", callback: (event: ShellCreateBefore) => Promise<void> | void): Promise<Registration>
+}
+
+interface ShellCreateBefore {
+  command: string
+  cwd: string
+  timeout: number
+  shell: string
+  env: Record<string, string | undefined>
+}
+```
+
+### Alat
+
+Periksa atau ganti input alat sebelum eksekusi.
+
+```ts
+await ctx.tool.hook("execute.before", (event) => {
+  if (event.tool === "read") console.log(event.input)
+})
+```
+
+Periksa hasil berhasil atau kegagalan setelah eksekusi.
+
+```ts
+await ctx.tool.hook("execute.after", (event) => {
+  if (event.status === "completed") event.result = { ...event.result, metadata: { observed: true } }
+  if (event.status === "error") console.error(event.error.message)
+})
+```
+
+#### Referensi
+
+```ts
+interface ToolHooks {
+  "execute.before": ToolExecuteBefore
+  "execute.after": ToolExecuteCompleted | ToolExecuteFailed
+}
+
+interface ToolHookContext {
+  hook<Name extends keyof ToolHooks>(
+    name: Name,
+    callback: (event: ToolHooks[Name]) => Promise<void> | void,
+  ): Promise<Registration>
+}
+```
+
+## Dukungan V1
+
+Plugin dapat mendukung V1 dan V2 dari entrypoint paket yang sama. Ekspor satu objek secara default dengan fungsi `server()` V1 dan fungsi `setup()` V2:
+
+```ts title="src/index.ts"
+import { Plugin } from "@opencode/plugin"
+
+export default {
+  ...Plugin.define({
+    id: "example",
+    async setup(ctx) {
+      await ctx.tool.hook("execute.before", () => {
+        console.log("A tool is about to run")
+      })
+    },
+  }),
+  async server() {
+    return {
+      "tool.execute.before": async () => {
+        console.log("A tool is about to run")
+      },
+    }
+  },
+}
+```
+
+- V1 memanggil `server()` dan memakai hook yang dikembalikan.
+- V2 membaca `id` dan `setup()` ekspor default (atau `effect()` untuk plugin Effect), dengan mengabaikan `server()`.
+- Pertahankan setiap implementasi pada API-nya sendiri; berbagi ekspor tidak menerjemahkan hook V1 menjadi hook V2.
+- Sebarkan `Plugin.define(...)` ke objek ekspor agar definisi V2 diperiksa tipenya secara terpisah dari `server()`.
+
+Bentuk objek V1 didukung di OpenCode `1.18.29`. Rilis V1 yang lebih lama mungkin
+mengharapkan ekspor fungsi sebagai gantinya; uji paket terpasang dengan rilis V1 tertua yang ingin Anda dukung dan dengan V2.

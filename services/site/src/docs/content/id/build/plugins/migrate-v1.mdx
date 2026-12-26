@@ -1,0 +1,403 @@
+---
+title: "Migrasi plugin dari V1"
+description: "Pindahkan alat dan hook plugin V1 ke API plugin V2."
+---
+
+Konfigurasi plugin dapat dinormalisasi secara otomatis, tetapi kode implementasi plugin harus dipindahkan. Fungsi plugin V1
+mengembalikan satu objek yang berisi alat dan hook. Plugin V2 mengekspor default definisi dengan `id` dan `setup(ctx)`;
+`setup` mendaftarkan hook, transform, alat, dan langganan melalui konteks.
+
+<Callout type="warning">
+  Implementasi plugin V1 tidak berjalan di V2. Memindahkan berkas atau mengganti nama entri konfigurasinya saja tidak cukup.
+</Callout>
+
+## Migrasi konfigurasi plugin
+
+Ganti nama `plugin` menjadi `plugins`. Ganti tuple paket-dan-opsi dengan objek:
+
+```jsonc
+// V1
+{
+  "plugin": [
+    "opencode-example-plugin",
+    ["./plugin/local.ts", { "enabled": true }]
+  ]
+}
+
+// V2
+{
+  "plugins": [
+    "opencode-example-plugin",
+    {
+      "package": "./plugin/local",
+      "options": { "enabled": true }
+    }
+  ]
+}
+```
+
+V2 menemukan plugin lokal dari `.opencode/plugin/` dan `.opencode/plugins/`; gunakan `.opencode/plugins/` untuk berkas V2.
+Jalur lokal yang dikonfigurasi harus menunjuk direktori. Untuk contoh di atas, pindahkan implementasi hasil porting ke
+`./plugin/local/index.ts`; berkas `./plugin/local.ts` yang dikonfigurasi akan dilewati dengan peringatan di log.
+Pertahankan modul pendukung di samping plugin saat memindahkannya. Plugin lokal dan plugin paket menggunakan API
+implementasi yang sama.
+
+## Ganti entrypoint
+
+Ubah impor paket, ganti fungsi plugin yang diekspor dengan `Plugin.define`, dan pindahkan inisialisasi ke
+`setup`.
+
+```ts title="V1"
+import type { Plugin } from "@opencode-ai/plugin"
+
+export const ExamplePlugin: Plugin = async ({ directory, project, client }) => {
+  await client.app.log({
+    body: { service: "example", level: "info", message: `Loaded for ${project.id}` },
+  })
+
+  return {
+    // V1 tools and hooks
+  }
+}
+```
+
+```ts title="V2"
+import { Plugin } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "example",
+  async setup(ctx) {
+    await ctx.storage.set("last-project", ctx.location.project.id)
+    console.log(`Loaded for ${ctx.location.directory}`)
+  },
+})
+```
+
+Setiap plugin V2 memerlukan `id` yang stabil. Penyimpanan plugin dicakup oleh ID ini, dan ID juga mengidentifikasi plugin
+dalam status dan diagnostik. Plugin yang diterbitkan sebaiknya bergantung pada versi `@opencode/plugin` yang kompatibel
+dengan rilis OpenCode yang ditargetkan.
+
+## Migrasi konteks
+
+Konteks V2 adalah klien OpenCode sekaligus API plugin. Sebagian besar operasi dikelompokkan berdasarkan domain, bukan
+berada di properti `client` terpisah.
+
+| V1                                      | V2                                                                  |
+| --------------------------------------- | ------------------------------------------------------------------- |
+| `directory`                             | `ctx.location.directory`                                            |
+| `project`                               | `ctx.location.project`                                              |
+| `client`                                | Domain methods such as `ctx.session`, `ctx.permission`, `ctx.agent` |
+| argumen opsi plugin                     | `ctx.options`                                                       |
+| hook `dispose()` yang dikembalikan      | fungsi pembersihan yang dikembalikan oleh `setup`                   |
+| hook `event` yang dikembalikan          | `ctx.event.subscribe()`                                             |
+| perubahan konfigurasi, model, atau alat yang dikembalikan | `transform(...)` pada domain                     |
+| `$` helper shell Bun                    | impor dan kelola API proses yang digunakan plugin Anda              |
+
+`ctx.location` menjelaskan lokasi tempat instance plugin ini dimuat. Ini bukan lokasi setiap sesi atau event yang mungkin
+diamati plugin. Baca data sesi atau event saat perbedaan itu penting.
+
+Konteks menyediakan lebih banyak domain daripada yang tercantum di tabel, termasuk perintah, integrasi, server MCP,
+referensi, keahlian, penyimpanan, VCS, worktree, dan pencarian web. Lihat [konteks plugin lengkap](/build/plugins/server#api).
+
+### Migrasi domain katalog
+
+Build plugin yang lebih awal menerbitkan penyedia dan model melalui `ctx.catalog`. OpenCode sekarang menyediakan `ctx.provider`
+dan `ctx.model` sebagai domain terpisah, sehingga plugin yang memanggil `ctx.catalog.transform` gagal dimuat.
+
+| API katalog sebelumnya                        | Padanan saat ini                                                             |
+| --------------------------------------------- | ---------------------------------------------------------------------------- |
+| `ctx.catalog.transform(draft => …)`           | `ctx.provider.transform(editor => …)` and `ctx.model.transform(editor => …)` |
+| `draft.provider.update(id, fn)`               | `editor.update(id, fn)` on `ctx.provider`                                    |
+| `draft.model.update(providerID, modelID, fn)` | `editor.update(providerID, modelID, fn)` on `ctx.model`                      |
+| `ctx.catalog.reload()`                        | `ctx.provider.reload()` and `ctx.model.reload()`                             |
+
+```ts
+await ctx.provider.transform((editor) => {
+  editor.update("acme", (provider) => {
+    provider.headers = { ...provider.headers, "x-company": "engineering" }
+  })
+  editor.models.update("acme", "reasoner", (model) => {
+    model.name = "Acme Reasoner"
+  })
+})
+```
+
+Lihat [Penyedia](/build/plugins/server#providers) dan [Model](/build/plugins/server#models) untuk API editor lengkap.
+
+## Mendaftarkan hook di `setup`
+
+V1 mengembalikan hook berdasarkan kunci string. V2 mendaftarkan setiap hook di domain yang memiliki operasi tersebut.
+Callback menerima satu event yang dapat diubah, bukan objek `input` dan `output` terpisah.
+
+```ts title="V1"
+import type { Plugin } from "@opencode-ai/plugin"
+
+export const GuardPlugin: Plugin = async () => ({
+  "tool.execute.before": async (input, output) => {
+    if (input.tool === "read" && output.args.filePath.includes(".env")) {
+      throw new Error("Do not read .env files")
+    }
+  },
+  "shell.env": async (_input, output) => {
+    output.env.COMPANY_ENV = "development"
+  },
+})
+```
+
+```ts title="V2"
+import { Plugin } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "company.guard",
+  async setup(ctx) {
+    await ctx.tool.hook("execute.before", (event) => {
+      const input = event.input as { filePath?: string }
+      if (event.tool === "read" && input.filePath?.includes(".env")) {
+        throw new Error("Do not read .env files")
+      }
+    })
+
+    await ctx.shell.hook("create.before", (event) => {
+      event.env.COMPANY_ENV = "development"
+    })
+  },
+})
+```
+
+Pendaftaran tetap aktif selama masa hidup plugin dan dibuang saat plugin dibongkar. Simpan pendaftaran yang dikembalikan
+hanya saat plugin perlu menghapus hook atau transform tersebut lebih awal dengan `registration.dispose()`.
+
+Gunakan tabel ini untuk menemukan API V2 terdekat untuk setiap hook V1:
+
+| V1 hook                                | V2 API                                                       |
+| -------------------------------------- | ------------------------------------------------------------ |
+| `event`                                | `ctx.event.subscribe()`                                      |
+| `dispose`                              | fungsi pembersihan yang dikembalikan oleh `setup`            |
+| `config`                               | transform pada domain yang terdampak                         |
+| peta `tool`                            | `ctx.tool.transform(...)`                                    |
+| `auth`                                 | `ctx.integration.transform(...)` dan API integrasi           |
+| `provider`                             | `ctx.provider.transform(...)` dan `ctx.model.transform(...)` |
+| `chat.message`                         | `ctx.session.hook("prompt", ...)`                            |
+| `chat.params`                          | `ctx.session.hook("context", ...)`                           |
+| `chat.headers`                         | `ctx.session.hook("model.request", ...)` atau `"http.request"` |
+| `permission.ask`                       | `ctx.permission.hook("evaluate", ...)`                       |
+| `command.execute.before`               | transform perintah atau hook prompt, tergantung maksudnya   |
+| `tool.execute.before`                  | `ctx.tool.hook("execute.before", ...)`                       |
+| `tool.execute.after`                   | `ctx.tool.hook("execute.after", ...)`                        |
+| `shell.env`                            | `ctx.shell.hook("create.before", ...)`                       |
+| `tool.definition`                      | `ctx.tool.transform(...)`                                    |
+| `experimental.chat.system.transform`   | `ctx.session.hook("context", ...)` dan edit `event.system`   |
+| `experimental.chat.messages.transform` | `ctx.session.hook("context", ...)` dan edit `event.messages` |
+| `experimental.session.compacting`      | `ctx.session.hook("compaction", ...)`                        |
+
+Ini adalah tujuan migrasi, bukan selalu penggantian nama yang persis sama. Secara khusus, hook `prompt` V2 berjalan
+sebelum penerimaan prompt yang persisten, sedangkan `context` berjalan tepat sebelum permintaan model agen. Daftarkan
+`context`, `compaction`, `generate`, dan `title` secara terpisah jika transformasi harus berlaku untuk setiap jenis
+permintaan model.
+
+Tidak ada hook V2 langsung yang cocok dengan setiap hook V1 eksperimental. Evaluasi ulang plugin yang menggunakan
+`experimental.compaction.autocontinue`, `experimental.provider.small_model`, atau `experimental.text.complete` terhadap API
+sesi, penyedia, model, dan event V2, bukan mempertahankan asumsi siklus hidup internal.
+
+`command.execute.before` juga tidak memiliki hook global satu-ke-satu. Daftarkan perintah dengan `ctx.command.transform`
+saat plugin memiliki perintah tersebut. Gunakan hook prompt saat maksud sebenarnya adalah mengubah prompt yang dikirim
+oleh perintah dan sumber prompt lainnya.
+
+## Migrasi hook permintaan
+
+V2 memisahkan penerimaan prompt, konteks yang terlihat oleh model, opsi model semantik, dan HTTP native. Pilih lapisan
+tersempit yang dibutuhkan plugin Anda.
+
+```ts title="V1"
+import type { Plugin } from "@opencode-ai/plugin"
+
+export const RequestPlugin: Plugin = async () => ({
+  "chat.params": async (_input, output) => {
+    output.temperature = 0.2
+    output.maxOutputTokens = 8_000
+  },
+  "chat.headers": async (_input, output) => {
+    output.headers["x-plugin"] = "review"
+  },
+  "experimental.chat.system.transform": async (_input, output) => {
+    output.system.push("Focus on correctness.")
+  },
+})
+```
+
+```ts title="V2"
+import { Plugin } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "review-request",
+  async setup(ctx) {
+    await ctx.session.hook("context", (event) => {
+      event.system.push({ type: "text", text: "Focus on correctness." })
+      event.options.temperature = 0.2
+      event.options.maxTokens = 8_000
+    })
+
+    await ctx.session.hook("model.request", (event) => {
+      event.headers["x-plugin"] = "review"
+    })
+  },
+})
+```
+
+Gunakan opsi penyedia semantik di `event.options`. Gunakan `model.request` untuk header permintaan model dan pengaturan
+permintaan mentah, serta gunakan `http.request` atau `http.response` hanya saat plugin memerlukan pertukaran HTTP penyedia
+native. Hook khusus penyedia dapat meneruskan `{ providerID: "..." }` sebagai argumen ketiga ke `ctx.session.hook`.
+
+## Migrasi alat kustom
+
+V1 mengembalikan peta `tool` yang dibuat dengan helper `tool()` lama. V2 mendaftarkan definisi alat melalui editor
+`ctx.tool.transform` yang sinkron. Skema alat menggunakan JSON Schema, dan eksekusi mengembalikan konten terstruktur.
+
+```ts title="V1"
+import { tool } from "@opencode-ai/plugin"
+
+export const ToolsPlugin = async () => ({
+  tool: {
+    greeting: tool({
+      description: "Create a greeting",
+      args: { name: tool.schema.string() },
+      async execute(args) {
+        return `Hello ${args.name}!`
+      },
+    }),
+  },
+})
+```
+
+```ts title="V2"
+import { Plugin } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "greeting",
+  async setup(ctx) {
+    await ctx.tool.transform((editor) => {
+      editor.add({
+        name: "greeting",
+        description: "Create a greeting",
+        input: {
+          type: "object",
+          properties: { name: { type: "string" } },
+          required: ["name"],
+          additionalProperties: false,
+        },
+        async execute(input) {
+          return { content: `Hello ${(input as { name: string }).name}!` }
+        },
+      })
+    })
+  },
+})
+```
+
+Transform adalah edit state yang dapat diputar ulang. Jaga callback-nya sinkron, ringan, dan bebas dari efek samping
+sekali jalan. Muat data eksternal sebelum pendaftaran, simpan data itu di callback, dan panggil metode `reload()` domain
+saat data berubah. Transform plugin yang lebih akhir melihat perubahan sebelumnya dan dapat memperbarui, mengganti, atau
+menghapusnya.
+
+Pola transform yang sama menggantikan hook `config` dan `provider` V1, tetapi V2 tidak menyediakan satu objek konfigurasi
+global yang dapat diubah. Daftarkan perubahan pada domain yang memilikinya: `ctx.agent`, `ctx.provider`, `ctx.model`,
+`ctx.command`, `ctx.integration`, `ctx.mcp`, `ctx.reference`, `ctx.skill`, `ctx.tool`, `ctx.vcs`, `ctx.websearch`, atau
+`ctx.worktree`. Metode autentikasi milik integrasi; transform penyedia menyumbangkan definisi sumber dan pengaturan
+penyedia, sedangkan transform model menerapkan pembatasan dan penimpaan pada seluruh kumpulan model penyedia aktif.
+
+```ts
+await ctx.provider.transform((editor) => {
+  editor.update("anthropic", (provider) => {
+    provider.headers = { ...provider.headers, "x-company": "engineering" }
+  })
+})
+
+await ctx.model.transform((editor) => {
+  editor.list("anthropic").forEach((model) => {
+    if (!model.capabilities.tools) editor.remove(model.providerID, model.id)
+  })
+})
+```
+
+## Migrasi event dan pembersihan
+
+Callback `event` V1 menjadi langganan async ke aliran event server publik. Batalkan langganan itu dari fungsi pembersihan
+yang dikembalikan oleh `setup`.
+
+```ts title="V2"
+import { Plugin } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "notifications",
+  setup(ctx) {
+    const controller = new AbortController()
+
+    void (async () => {
+      for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
+        if (event.type === "session.idle") console.log("Session completed")
+      }
+    })()
+
+    return () => controller.abort()
+  },
+})
+```
+
+Gunakan fungsi pembersihan untuk timer, subproses, soket, dan sumber daya lain yang dimiliki plugin. Pendaftaran hook dan
+transform dicakup ke plugin dan dibersihkan secara otomatis.
+
+## Migrasi opsi dan state persisten
+
+Baca opsi dari `ctx.options`. Gunakan `ctx.storage` alih-alih membuat berkas global saat state milik plugin; nilai
+JSON-nya persisten dan dicakup ke plugin.
+
+```ts
+const strict = ctx.options.strict === true
+await ctx.storage.set("settings", { strict })
+const settings = await ctx.storage.get("settings")
+```
+
+## Mendukung V1 dan V2 dari satu paket
+
+Paket dapat sementara mengekspor kedua implementasi dari satu ekspor default. V1 memanggil `server()` dan V2 memanggil
+`setup()`. API-nya tetap terpisah; bentuk ini tidak menerjemahkan hook secara otomatis.
+
+```ts title="src/index.ts"
+import { Plugin } from "@opencode/plugin"
+
+export default {
+  ...Plugin.define({
+    id: "example",
+    async setup(ctx) {
+      await ctx.tool.hook("execute.before", () => {
+        console.log("A tool is about to run")
+      })
+    },
+  }),
+  async server() {
+    return {
+      "tool.execute.before": async () => {
+        console.log("A tool is about to run")
+      },
+    }
+  },
+}
+```
+
+Entrypoint objek V1 didukung di OpenCode `1.18.29` dan yang lebih baru. Jika Anda mendukung rilis V1 yang lebih lama,
+gunakan versi atau entrypoint paket yang terpisah dan uji rilis tertua yang Anda klaim didukung. Hapus implementasi V1
+setelah jendela dukungan Anda berakhir.
+
+## Verifikasi plugin hasil porting
+
+Untuk setiap plugin:
+
+1. Pastikan ID dan sumbernya muncul di daftar plugin aktif.
+2. Uji setiap hook, transform, alat, perintah, dan langganan event yang terdaftar.
+3. Verifikasi pembersihan dengan memuat ulang atau menghapus plugin.
+4. Uji opsi plugin dan state persisten dengan proyek yang bersih.
+5. Untuk paket terbitan, uji paket yang terinstal, bukan hanya salinan yang ditautkan ke workspace.
+
+Lihat [Server](/build/plugins/server) untuk API Promise lengkap, [Plugin Effect](/build/plugins/effect) untuk entrypoint
+Effect, [RPC plugin](/build/plugins/rpc) untuk metode dan event kustom, dan [Plugin TUI](/build/plugins/cli) untuk UI
+terminal.

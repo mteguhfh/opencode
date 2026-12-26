@@ -1,0 +1,155 @@
+---
+title: "Klien Effect"
+description: "Panggil API HTTP OpenCode dari Effect dengan @opencode/client/effect, yang mengembalikan Effect dan Stream bertipe."
+---
+
+`@opencode/client/effect` adalah klien native Effect untuk API HTTP OpenCode. Paket ini mengembalikan Effect dan Stream bertipe
+serta mendekode respons menjadi nilai skema OpenCode.
+
+```sh
+bun add @opencode/client effect@4.0.1
+```
+
+## Buat klien
+
+Buat klien dengan URL server, lalu panggil metode yang dikelompokkan menurut sumber daya API.
+
+```ts
+import { AbsolutePath, Location, OpenCode } from "@opencode/client/effect"
+import { Effect } from "effect"
+import { FetchHttpClient } from "effect/http"
+
+const program = Effect.gen(function* () {
+  const client = yield* OpenCode.make({ baseUrl: "http://localhost:4096" })
+  const session = yield* client.session.create({
+    location: Location.Ref.make({ directory: AbsolutePath.make("/workspace") }),
+  })
+  yield* client.session.prompt({
+    sessionID: session.id,
+    text: "Review the current changes",
+  })
+  return session
+})
+
+const session = await Effect.runPromise(program.pipe(Effect.provide(FetchHttpClient.layer)))
+```
+
+## Header dan permintaan
+
+Konfigurasikan header default pada `HttpClient` yang diberikan. Operasi native memakai
+interupsi Effect biasa untuk pembatalan. Metode RPC juga menerima opsi location, header,
+dan signal per panggilan.
+
+{/* prettier-ignore */}
+```ts
+import { HttpClient, HttpClientRequest } from "effect/http"
+
+const httpClient = yield* HttpClient.HttpClient
+const client = yield* OpenCode.make({ baseUrl: "https://opencode.example.com" }).pipe(
+  Effect.provideService(
+    HttpClient.HttpClient,
+    HttpClient.mapRequest(httpClient, (request) =>
+      HttpClientRequest.setHeaders(request, { authorization: `Bearer ${process.env.OPENCODE_TOKEN}` }),
+    ),
+  ),
+)
+
+const sessions = yield* client.session.list()
+```
+
+## Stream event
+
+Operasi streaming seperti `event.subscribe()` dan `experimental.session.log()` mengembalikan Effect Stream.
+
+{/* prettier-ignore */}
+```ts
+import { Effect, Stream } from "effect"
+
+yield* client.event
+  .subscribe()
+  .pipe(Stream.runForEach((event) => Effect.logInfo("OpenCode event", { type: event.type })))
+```
+
+Stream event native dan RPC berbagi satu koneksi lazy per klien. Membuat
+Stream tidak membuka koneksi; mengonsumsinya yang membuka koneksi. Menghentikan satu
+konsumen membiarkan konsumen lain tetap berjalan, dan konsumen terakhir yang pergi menutup sumber. EOF atau kegagalan
+sumber mengakhiri langganan saat ini tanpa percobaan ulang atau replay otomatis. Konsumen native
+yang terlambat menerima penanda koneksi saat ini sebelum event langsung.
+
+## RPC plugin
+
+Gunakan kontrak bersama yang sama seperti klien Promise dan plugin server:
+
+{/* prettier-ignore */}
+```ts
+import { Acme } from "opencode-acme-plugin/rpc"
+
+const acme = client.rpc(Acme)
+const result = yield* acme.search({ query: "hello" }, { location: { directory: "/workspace" } })
+
+yield* acme.events
+  .subscribe("updated")
+  .pipe(
+    Stream.runForEach((event) =>
+      Effect.logInfo("Plugin event", { type: event.type, location: event.location, text: event.data.text }),
+    ),
+  )
+```
+
+Argumen dan hasil metode disimpulkan dari kontrak. Argumen opsional kedua
+berisi `location`, `signal`, dan `headers`; location yang dihilangkan memakai
+default permintaan biasa. Panggilan diinterupsi bersama Effect yang mengonsumsinya.
+Peta error metode disimpulkan di kanal error Effect. Error yang dideklarasikan
+didekode melalui skema datanya. Subklien bertipe menghapus pembungkus
+error RPC HTTP generik; tipe `rpc.*` yang dicadangkan menandai kegagalan framework.
+
+Event RPC adalah Stream bertipe, bukan listener `on` bergaya callback. Event tersebut menerima
+event RPC dari semua location, masing-masing dengan `location` wajib dan tipe
+berawalan normal seperti `rpc.acme.updated`. Ini berbeda dari handle plugin server,
+yang tetap pada location-nya sendiri. Lihat [RPC plugin Effect](/build/plugins/effect/rpc) untuk
+definisi, skema, registrasi, dan semantik langganan langsung.
+
+## Layanan latar belakang lokal
+
+Entrypoint `@opencode/client/effect/service` khusus Node menemukan, memulai, mengautentikasi, dan menghentikan layanan
+latar belakang lokal sebagai Effect.
+
+```sh
+bun add @effect/platform-node@4.0.1
+```
+
+Buat klien terautentikasi untuk layanan yang dipastikan berjalan.
+
+```ts
+import { NodeFileSystem } from "@effect/platform-node"
+import { OpenCode } from "@opencode/client/effect"
+import { Service } from "@opencode/client/effect/service"
+import { Effect } from "effect"
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+
+const program = Effect.gen(function* () {
+  const endpoint = yield* Service.ensure()
+  const httpClient = yield* HttpClient.HttpClient
+  const client = yield* OpenCode.make({ baseUrl: endpoint.url }).pipe(
+    Effect.provideService(
+      HttpClient.HttpClient,
+      HttpClient.mapRequest(httpClient, (request) =>
+        HttpClientRequest.setHeaders(request, Service.headers(endpoint) ?? {}),
+      ),
+    ),
+  )
+  return yield* client.server.info()
+})
+
+const health = await Effect.runPromise(
+  program.pipe(Effect.provide(FetchHttpClient.layer), Effect.provide(NodeFileSystem.layer)),
+)
+```
+
+Temukan tanpa memulai, atau hentikan layanan terdaftar yang persis sama.
+
+{/* prettier-ignore */}
+```ts
+const endpoint = yield* Service.discover()
+yield* Service.stop()
+```

@@ -1,0 +1,684 @@
+---
+title: "Membangun plugin TUI"
+description: "Bangun bagian TUI dari plugin OpenCode untuk antarmuka terminal menggunakan @opencode/plugin/tui."
+---
+
+Plugin TUI memperluas antarmuka terminal dengan perintah, rute, slot, perender Markdown, notifikasi, dan status lokal. Plugin
+TUI adalah bagian `./tui` dari [paket plugin](/build/plugins), biasanya di samping [bagian
+server](/build/plugins/server).
+
+```ts title="src/tui.tsx"
+import { Plugin } from "@opencode/plugin/tui"
+
+export default Plugin.define({
+  id: "acme.cli",
+  setup(context) {
+    context.ui.toast.show({ message: "TUI plugin loaded", variant: "success" })
+  },
+})
+```
+
+Impor `@opencode/plugin/tui` secara langsung. OpenCode menyelesaikan impor ini saat runtime, jadi plugin TUI lokal tidak memerlukan
+jalur absolut ke checkout OpenCode.
+
+## Konteks
+
+`setup` menerima konfigurasi, metadata aplikasi, lokasi saat ini, klien OpenCode, data cache, token tema, perender
+OpenTUI, dan API UI yang didokumentasikan di bawah.
+
+```ts
+setup(context) {
+  const compact = context.options.compact === true
+  const location = context.location ?? context.data.location.default()
+  const version = context.app.version
+  const channel = context.app.channel
+  const client = context.client
+  const renderer = context.renderer
+  const theme = context.theme
+}
+```
+
+Kembalikan fungsi pembersihan untuk sumber daya yang dimiliki plugin.
+
+```ts
+setup(context) {
+  const stop = context.data.on("session.execution.succeeded", () => {})
+  return () => stop()
+}
+```
+
+## Klien
+
+`context.client` adalah klien OpenCode yang dihasilkan dan dapat memanggil server yang terhubung, termasuk server remote.
+
+```ts
+const response = await context.client.plugin.list({
+  location: context.location ?? context.data.location.default(),
+})
+const plugins = response.data
+```
+
+## Event
+
+Gunakan `data.on` untuk satu event bertipe atau `data.listen` untuk setiap event server; keduanya mengembalikan fungsi untuk berhenti berlangganan.
+
+```ts
+const stopPermission = context.data.on("permission.asked", (event) => {
+  context.ui.toast.show({ message: `Permission ${event.data.id}` })
+})
+const stopAll = context.data.listen(({ details }) => console.log(details.type))
+
+return () => {
+  stopPermission()
+  stopAll()
+}
+```
+
+## Sesi
+
+Data sesi menyediakan daftar, pencarian, hierarki, biaya, status, sinkronisasi, dan invalidasi.
+
+```ts
+const sessions = context.data.session.list()
+const session = context.data.session.get(sessionID)
+const rootID = context.data.session.root(sessionID)
+const familyIDs = context.data.session.family(sessionID)
+const cost = context.data.session.cost(sessionID)
+const status = context.data.session.status(sessionID)
+await context.data.session.sync(sessionID)
+context.data.session.invalidate(sessionID)
+```
+
+Item inbox dan pesan yang tertunda memiliki API daftar, pencarian, sinkronisasi, dan invalidasi.
+
+```ts
+await context.data.session.pending.sync(sessionID)
+const pending = context.data.session.pending.list(sessionID)
+context.data.session.pending.invalidate(sessionID)
+
+await context.data.session.message.sync(sessionID)
+const messages = context.data.session.message.list(sessionID)
+const message = context.data.session.message.get(sessionID, messageID)
+context.data.session.message.invalidate(sessionID)
+```
+
+Permintaan izin dapat dibaca dan disegarkan untuk suatu sesi.
+
+```ts
+await context.data.session.permission.sync(sessionID)
+const requests = context.data.session.permission.list(sessionID) ?? []
+context.data.session.permission.invalidate(sessionID)
+```
+
+Formulir dapat dicantumkan, disegarkan, dibalas, atau dibatalkan di suatu lokasi.
+
+```ts
+import type { SessionFormCancelInput, SessionFormReplyInput } from "@opencode/client"
+
+async function handleForm(reply: SessionFormReplyInput, cancel: SessionFormCancelInput) {
+  const location = context.location
+  await context.data.session.form.sync(sessionID, location)
+  const forms = context.data.session.form.list(sessionID, location) ?? []
+  await context.data.session.form.reply(reply, location)
+  await context.data.session.form.cancel(cancel, location)
+  context.data.session.form.invalidate(sessionID, location)
+}
+```
+
+## Proyek dan shell
+
+Proyek dan izin tersimpan mendukung operasi daftar, pencarian, sinkronisasi, dan invalidasi.
+
+```ts
+await context.data.project.sync()
+const projects = context.data.project.list()
+const project = context.data.project.get(projectID)
+context.data.project.invalidate()
+
+await context.data.project.permission.sync(projectID)
+const saved = context.data.project.permission.list(projectID) ?? []
+context.data.project.permission.invalidate(projectID)
+```
+
+Data shell mendukung operasi daftar, pencarian, sinkronisasi, dan invalidasi yang dibatasi lokasi.
+
+```ts
+await context.data.shell.sync(context.location)
+const shells = context.data.shell.list(context.location)
+const shell = context.data.shell.get(shellID)
+context.data.shell.invalidate(context.location)
+```
+
+## Data lokasi
+
+Status lokasi menyediakan lokasi default dan kontrol penyegaran.
+
+```ts
+const location = context.data.location.default()
+await context.data.location.sync(location)
+context.data.location.invalidate(location)
+```
+
+Status kontrol versi menyediakan informasi repositori di suatu lokasi.
+
+```ts
+await context.data.location.vcs.sync(context.location)
+const vcs = context.data.location.vcs.info(context.location)
+const branch = vcs?.branch.current
+context.data.location.vcs.invalidate(context.location)
+```
+
+Agen, perintah, integrasi, model, penyedia, referensi, keahlian, dan data MCP berbagi metode `list`, `sync`, dan
+`invalidate`.
+
+```ts
+const location = context.location
+await Promise.all([
+  context.data.location.agent.sync(location),
+  context.data.location.command.sync(location),
+  context.data.location.integration.sync(location),
+  context.data.location.model.sync(location),
+  context.data.location.provider.sync(location),
+  context.data.location.reference.sync(location),
+  context.data.location.skill.sync(location),
+  context.data.location.mcp.server.sync(location),
+  context.data.location.mcp.resource.sync(location),
+])
+
+const agents = context.data.location.agent.list(location) ?? []
+const commands = context.data.location.command.list(location) ?? []
+const integrations = context.data.location.integration.list(location) ?? []
+const models = context.data.location.model.list(location) ?? []
+const providers = context.data.location.provider.list(location) ?? []
+const references = context.data.location.reference.list(location) ?? []
+const skills = context.data.location.skill.list(location) ?? []
+const servers = context.data.location.mcp.server.list(location) ?? []
+const resources = context.data.location.mcp.resource.list(location) ?? []
+
+context.data.location.model.invalidate(location)
+```
+
+## Perhatian
+
+Permintaan perhatian dapat menampilkan notifikasi sistem, memutar suara yang dikonfigurasi, atau keduanya berdasarkan fokus terminal.
+
+```ts
+const result = await context.attention.notify({
+  title: "OpenCode",
+  message: "Session done",
+  notification: { when: "blurred" },
+  sound: { name: "done", volume: 0.5, when: "always" },
+})
+console.log(result.ok, result.notification, result.sound, result.skipped)
+```
+
+## Tema dan perender
+
+Gunakan token tema semantik dengan elemen OpenTUI dan teruskan `context.renderer` ke helper khusus perender.
+
+```tsx
+const Status = () => <text fg={context.theme.text.base}>Ready</text>
+const renderer = context.renderer
+```
+
+Resource OpenTUI yang digambar perender memerlukan `context.renderer.nativeScene` sebagai pemiliknya. Misalnya, `<markdown>`
+dan `<code>` memerlukan `SyntaxStyle`. Hancurkan resource saat perender idle, setelah frame terakhir yang menggambarnya.
+
+```tsx
+import { SyntaxStyle } from "@opentui/core"
+
+const style = SyntaxStyle.fromStyles({ default: { fg: context.theme.text.base } }, context.renderer.nativeScene)
+context.ui.slot({ append: "home.footer", render: () => <markdown content="Ready" syntaxStyle={style} /> })
+return () => context.renderer.idle().then(() => style.destroy())
+```
+
+Untuk membaca gaya tata letak suatu renderable, panggil metode dengan nama getter Node Yoga, seperti
+`box.getPadding(Yoga.Edge.Bottom)` atau `box.getMaxWidth()`. Renderable host bukan bagian dari API plugin. Struktur dan
+gayanya dapat berubah di rilis mana pun.
+
+### Plugin yang dibuat untuk OpenTUI 0.5
+
+OpenCode menjalankan plugin dengan OpenTUI miliknya sendiri. Sejak OpenTUI 0.6:
+
+- `SyntaxStyle.create()`, `SyntaxStyle.fromStyles()`, `SyntaxStyle.fromTheme()`, `TextBuffer.create()`, dan
+  `EditBuffer.create()` menerima pemilik sebagai argumen terakhirnya. `OptimizedBuffer.create()` menerimanya dalam opsi `owner`.
+  Teruskan `context.renderer.nativeScene`. OpenTUI 0.5 mengabaikan argumen tambahan, jadi plugin tetap berjalan di rilis
+  OpenCode yang lebih lama.
+- `generateSyntax()` dari `@opencode/theme/tui` menerima pemilik sebagai argumen keduanya:
+  `generateSyntax(context.theme, context.renderer.nativeScene)`. Versi `@opencode/theme` yang lebih lama membangun gaya
+  tanpa pemilik, jadi perbarui paketnya juga.
+- `getLayoutNode()` dihapus. Ganti `getLayoutNode().getMaxWidth()` dan getter gaya lainnya dengan
+  metode renderable dengan nama yang sama, pada OpenTUI 0.6.5 atau lebih baru. Ganti `getComputedLayout()` dan getter posisi
+  dan ukuran terhitung lainnya dengan `getLayout()`, dan `markDirty()` dengan `invalidateIntrinsicSize()`. Padding, margin,
+  dan border terhitung tidak memiliki pengganti, dan `getPadding(edge)` hanya membaca padding yang ditetapkan untuk sisi tersebut. Untuk memulihkan
+  gaya yang dilaporkan getter sebagai tidak disetel (`Unit.Undefined`), tetapkan `undefined` ke properti tersebut, pada OpenTUI 0.6.6 atau
+  lebih baru.
+
+[Catatan rilis OpenTUI 0.6.0](https://opentui.com/docs/releases/0.6.0) mencantumkan setiap perubahan.
+
+## Komponen Solid
+
+Gunakan `usePlugin` untuk mengakses konteks saat ini di dalam JSX yang dirender oleh rute, dialog, atau slot.
+
+```tsx
+import { usePlugin } from "@opencode/plugin/tui"
+
+function Status() {
+  const context = usePlugin()
+  return <text fg={context.theme.text.base}>{context.app.version}</text>
+}
+```
+
+## Markdown
+
+Daftarkan perender kode-terpagar menurut bahasa; fungsi yang dikembalikan membatalkan pendaftarannya.
+
+```ts
+const unregister = context.markdown.registerCodeBlockRenderer("acme", (_token, render) => render.defaultRender())
+return unregister
+```
+
+Daftarkan perender matematika inline untuk menggambar `$…$` dan `\(…\)` dalam Markdown yang dirender. Perender menerima TeX tanpa
+pembatasnya dan mengembalikan satu baris teks, atau `undefined` untuk menampilkan TeX seperti yang diketik. Dengan satu perender terdaftar, `$$…$$` dan `\[…\]` diteruskan ke
+perender blok kode `math`. Plugin terakhir yang mendaftar yang menang.
+
+```ts
+context.markdown.registerInlineMathRenderer((tex) => (tex === "\\pi" ? "π" : undefined))
+```
+
+## Perintah dan keymap
+
+Daftarkan perintah palet, garis miring, dan keyboard dalam lapisan keymap reaktif.
+
+```ts
+context.keymap.layer(() => ({
+  mode: "global",
+  priority: 10,
+  commands: [
+    {
+      id: "acme.status",
+      title: "Show Acme status",
+      group: "Acme",
+      bind: "ctrl+g",
+      palette: true,
+      slash: { name: "acme", aliases: ["status"], arguments: true },
+      enabled: () => true,
+      suggested: true,
+      run: async (input) => context.ui.toast.show({ message: input ?? "Ready" }),
+    },
+  ],
+  bindings: ["acme.status"],
+}))
+```
+
+Panggil `layer` dari `setup`, termasuk setelah `await`, atau dari komponen. Setiap lapisan dihapus pada kejadian pertama berikut:
+
+- Plugin dinonaktifkan, dimuat ulang, atau gagal melakukan setup.
+- Komponen atau komputasi reaktif yang membuatnya, seperti slot, rute, atau dialog, dibuang.
+
+Pabrik lapisan harus murni. OpenCode mengevaluasinya sekali tanpa pelacakan dependensi untuk memvalidasi bentuk perintah awal,
+lalu secara reaktif. Kesalahan bentuk perintah awal, seperti perintah palet tanpa ID, dilempar dari `layer()`. OpenTUI menangani kesalahan
+penguraian binding. Kesalahan dari pembaruan reaktif berikutnya mengikuti penanganan kesalahan Solid.
+
+```ts
+async setup(context) {
+  const settings = await loadSettings()
+  context.keymap.layer(() => ({
+    mode: "global",
+    commands: [{ id: "acme.sync", title: "Sync Acme", palette: true, run: () => sync(settings) }],
+  }))
+}
+```
+
+Lapisan dapat menargetkan satu renderable OpenTUI dan dapat mengembalikan `false` dari perintah untuk melanjutkan pengiriman keyboard.
+
+```ts
+context.keymap.layer(() => ({
+  target: () => panel,
+  commands: [{ bind: "escape", run: (_input, event) => (event ? false : undefined) }],
+}))
+```
+
+Kirim perintah, periksa pintasan tombol dan status perintah, atau dorong mode input sementara.
+
+```ts
+context.keymap.dispatch("acme.status", "verbose")
+const shortcuts = context.keymap.shortcuts("acme.status")
+const commands = context.keymap.commands()
+const pending = context.keymap.pending()
+const active = context.keymap.active()
+const currentMode = context.keymap.mode.current()
+const popMode = context.keymap.mode.push("acme-search")
+popMode()
+```
+
+## Penyimpanan
+
+Penyimpanan persisten menyimpan JSON lintas mulai ulang dan menyinkronkan lintas instance TUI.
+
+```ts
+const [settings, updateSettings] = context.storage.store("settings", {
+  initial: { compact: false },
+})
+await updateSettings((draft) => {
+  draft.compact = true
+})
+```
+
+Penyimpanan memori bertahan selama plugin dimuat ulang tetapi dibuang saat TUI keluar.
+
+```ts
+const [state, updateState] = context.storage.memory("state", {
+  initial: { count: 0 },
+})
+updateState((draft) => {
+  draft.count++
+})
+```
+
+## Dialog dan toast
+
+Gunakan dialog berbasis promise untuk peringatan, konfirmasi, input teks, dan pilihan.
+
+```ts
+await context.ui.dialog.alert({ title: "Acme", message: "Ready" })
+const confirmed = await context.ui.dialog.confirm({
+  title: "Continue?",
+  message: "Run the Acme action?",
+  label: { confirm: "Run", cancel: "Cancel" },
+})
+const name = await context.ui.dialog.prompt({ title: "Name", placeholder: "release" })
+const mode = await context.ui.dialog.select({
+  title: "Mode",
+  current: "safe",
+  options: [
+    { title: "Safe", value: "safe", description: "Ask before changes" },
+    { title: "Fast", value: "fast", disabled: false, category: "Advanced" },
+  ],
+})
+```
+
+### Pencarian pada Select
+
+Teruskan `search` agar Anda mengendalikan pencocokan dan urutan hasil. Ini berjalan untuk setiap kueri, termasuk kueri kosong, dan hanya menerima opsi yang diaktifkan. Hasil dicantumkan dalam urutan yang dikembalikan, dengan setiap kategori ditampilkan sebaris.
+
+```ts
+const project = await context.ui.dialog.select({
+  title: "Projects",
+  options: [
+    { title: "Alpha", value: "alpha", category: "Recent" },
+    { title: "Beta", value: "beta", category: "Pinned" },
+  ],
+  search: (query, options) =>
+    options
+      .filter((option) => option.title.toLowerCase().includes(query.toLowerCase()))
+      .toSorted((left, right) => right.title.localeCompare(left.title)),
+})
+```
+
+### Aksi pada Select
+
+Aksi muncul di footer dan berjalan dari binding keyboard-nya, klik, atau fokus Tab lalu Enter. Secara bawaan, aksi menerima nilai yang dipilih dan tidak tersedia tanpa pilihan. Gunakan `selection: "none"` untuk aksi yang tidak memerlukan pilihan.
+
+```ts
+await context.ui.dialog.select({
+  title: "Projects",
+  options: [{ title: "Alpha", value: "alpha" }],
+  actions: [
+    { bind: "ctrl+o", title: "Inspect", onTrigger: (value) => context.ui.toast.show({ message: value }) },
+    { bind: "ctrl+a", title: "Close", side: "right", selection: "none", onTrigger: () => context.ui.dialog.clear() },
+  ],
+})
+```
+
+- Aksi tidak menutup dialog atau menyelesaikan promise.
+- Enter atau mengklik opsi menyelesaikan nilai yang dipilih.
+- Escape, `clear()`, atau menampilkan dialog lain menyelesaikan `undefined`.
+- Jangan ikat `ctrl+n` atau `ctrl+p`. Dialog menyimpannya untuk navigasi, dan binding miliknya sendiri lebih diutamakan.
+
+Dialog JSX kustom dapat menetapkan ukurannya dan menutup dirinya sendiri. Panggil `set` setelah `show`: menampilkan dialog mengaturnya
+ulang ke `medium` dan tidak di tengah. `medium`, `large`, dan `xlarge` masing-masing selebar 60, 88, dan 116 kolom.
+
+```tsx
+context.ui.dialog.show(
+  () => (
+    <box>
+      <text>Acme</text>
+    </box>
+  ),
+  () => console.log("closed"),
+)
+context.ui.dialog.set({ size: "large", centered: true })
+context.ui.dialog.clear()
+```
+
+Toast mendukung judul, pesan, varian, dan durasi.
+
+```ts
+context.ui.toast.show({
+  title: "Acme",
+  message: "Saved",
+  variant: "success",
+  duration: 3000,
+})
+```
+
+## Rute dan tab
+
+Daftarkan rute JSX, periksa rute saat ini, dan navigasi ke beranda, sesi, atau halaman plugin.
+
+```tsx
+const unregister = context.ui.router.register({
+  name: "dashboard",
+  render: ({ data }) => <text>{String(data?.title ?? "Acme")}</text>,
+})
+const current = context.ui.router.current()
+context.ui.router.navigate({ type: "plugin", name: "dashboard", data: { title: "Status" } })
+context.ui.router.navigate({ type: "session", sessionID })
+context.ui.router.navigate({ type: "home" })
+return unregister
+```
+
+Tab dapat dicantumkan, dibuka, difokuskan, dipindahkan, dan ditutup saat tab sesi diaktifkan. `open` tidak mengubah fokus;
+`focus` membuka tab bila diperlukan.
+
+```ts
+if (context.ui.tabs.enabled()) {
+  context.ui.tabs.open(backgroundSessionID)
+  context.ui.tabs.focus(sessionID)
+  const tabs = context.ui.tabs.list()
+  context.ui.tabs.move(backgroundSessionID, tabs.length - 1)
+  context.ui.tabs.close(sessionID)
+  context.ui.tabs.close()
+}
+```
+
+## Model
+
+Baca model yang dipilih pada prompt dan ubah variannya. `current()` dan `variant.list()` bersifat reaktif saat dibaca dalam
+komputasi Solid. `variant` bernilai `undefined` adalah default model.
+
+```ts
+const selected = context.ui.model.current()
+const variants = context.ui.model.variant.list()
+context.ui.model.variant.set("high")
+context.ui.model.variant.set(undefined)
+```
+
+`variant.set` mengembalikan `false` saat tidak ada model yang dipilih atau model tidak memiliki varian tersebut. Ikat ke perintah untuk
+mengganti siklus varian bawaan, misalnya untuk melewati default model:
+
+```ts
+context.keymap.layer(() => ({
+  commands: [
+    {
+      id: "acme.variant.cycle",
+      title: "Cycle variants",
+      bind: "tab",
+      run() {
+        const variants = context.ui.model.variant.list()
+        if (variants.length === 0) return
+        const index = variants.indexOf(context.ui.model.current()?.variant ?? "")
+        context.ui.model.variant.set(variants[(index + 1) % variants.length])
+      },
+    },
+  ],
+}))
+```
+
+## Slot
+
+Slot menyisipkan atau mengganti JSX di `app`, `home.footer`, `home.footer.status`, `prompt.footer`, `prompt.footer.status`,
+`prompt.footer.file`, `session.composer.top`, `sidebar.content`, atau `sidebar.footer`.
+
+```tsx
+return context.ui.slot({
+  append: "sidebar.content",
+  render: ({ sessionID }) => <text>{context.data.session.get(sessionID)?.title}</text>,
+})
+```
+
+Gunakan `prepend`, `append`, `before`, `after`, atau `replace` untuk penempatan.
+
+```tsx
+context.ui.slot({ prepend: "home.footer", render: () => <text>Before footer content</text> })
+context.ui.slot({ append: "home.footer", render: () => <text>After footer content</text> })
+context.ui.slot({ before: "home.footer", render: () => <text>Before footer slot</text> })
+context.ui.slot({ after: "home.footer", render: () => <text>After footer slot</text> })
+context.ui.slot({ replace: "home.footer", render: () => <text>New footer</text> })
+```
+
+Gunakan `home.footer.status` untuk menambahkan konten ke baris footer bawaan tanpa menggantinya. Kontribusi status muncul
+setelah indikator kesehatan OpenCode dan sebelum versi.
+
+```tsx
+context.ui.slot({ append: "home.footer.status", render: () => <text>SYNCED</text> })
+```
+
+### Panel sesi
+
+Daftarkan kontribusi ke `session.panel`, lalu buka panel dari perintah. Host memiliki ukuran, fokus, dan
+presentasi layar penuh; plugin memiliki isinya. Nama yang dipilih diteruskan ke setiap kontribusi sebagai
+`panel.name`, dan setiap kontribusi memutuskan apakah akan merender.
+
+```tsx
+import { Show } from "solid-js"
+
+context.ui.slot({
+  append: "session.panel",
+  render: (panel) => (
+    <Show when={panel.name === "acme.review"}>
+      <ReviewPanel panel={panel} />
+    </Show>
+  ),
+})
+
+context.ui.slot({
+  append: "app",
+  render: () => {
+    context.keymap.layer(() => ({
+      mode: "global",
+      commands: [
+        {
+          id: "acme.review",
+          title: "Open review",
+          slash: { name: "review" },
+          run: () => {
+            context.ui.panel.open("acme.review")
+          },
+        },
+      ],
+    }))
+    return null
+  },
+})
+```
+
+- Membuka di luar sesi mengembalikan `false`.
+- Ini adalah slot biasa: kelima penempatan dan aturan pengurutan penggantian yang ada tetap berlaku.
+- Gunakan `append` untuk kontribusi yang dapat dipilih secara independen agar dapat hidup berdampingan. `replace` tetap mengambil alih slot.
+- Nama adalah nilai pilihan bersama, bukan klaim terdaftar. Gunakan nama berawalan plugin seperti `acme.review` untuk menghindari tabrakan. Membuka nama tanpa perender yang cocok membuat slot kosong.
+- Mengubah presentasi mempertahankan kontribusi yang sudah terpasang. Menutup panel membuangnya; menonaktifkan plugin menghapus kontribusinya melalui pembersihan slot normal.
+- Lapisan keyboard dan mode inputnya aktif hanya saat panel memiliki input.
+
+Slot menerima properti reaktif `name`, `sessionID`, `width`, `presentation`, dan `focused`, beserta aksi `focus`,
+`close`, dan `toggleFullscreen`. Host menjaga terminal sempit tetap layar penuh; `toggleFullscreen` tidak berpengaruh
+sampai ada ruang yang cukup untuk panel samping.
+
+```tsx
+import type { PanelInput } from "@opencode/plugin/tui/context"
+import { usePlugin } from "@opencode/plugin/tui"
+
+function ReviewPanel(props: { panel: PanelInput }) {
+  const context = usePlugin()
+  context.keymap.layer(() => ({
+    commands: [
+      {
+        id: "acme.review.fullscreen",
+        bind: "f",
+        run: props.panel.toggleFullscreen,
+      },
+    ],
+  }))
+  return <text>Reviewing {props.panel.sessionID}</text>
+}
+```
+
+Anda dapat meminta presentasi layar penuh sejak awal, memeriksa panel aktif Anda, atau menutupnya tanpa memengaruhi panel
+plugin lain.
+
+```ts
+context.ui.panel.open("acme.review", { presentation: "fullscreen" })
+const current = context.ui.panel.current()
+context.ui.panel.close()
+```
+
+## Pemformatan
+
+Format jalur sistem berkas untuk ditampilkan, termasuk singkatan direktori beranda.
+
+```ts
+const displayPath = context.ui.format.path(context.location?.directory ?? "/home/me/project")
+```
+
+## Terbitkan dan muat
+
+Ekspos plugin TUI melalui `./tui`; tambahkan peer OpenTUI saat plugin merender JSX.
+
+```json title="package.json"
+{
+  "name": "opencode-acme-plugin",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tui": "./src/tui.tsx"
+  },
+  "dependencies": {
+    "@opencode/plugin": "latest"
+  },
+  "peerDependencies": {
+    "@opentui/core": ">=0.8.0",
+    "@opentui/solid": ">=0.8.0",
+    "solid-js": ">=1.9.0"
+  }
+}
+```
+
+Ekspor `./tui` di samping [bagian server](/build/plugins/server) atau [bagian GUI](/build/plugins/gui) untuk pemuatan otomatis.
+
+```ts title="src/index.ts"
+import { Plugin } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "acme.server",
+  setup() {},
+})
+```
+
+Konfigurasikan paket khusus TUI di [`cli.json`](/cli/plugins) agar tetap aktif terhadap server remote.
+
+```json title="cli.json"
+{
+  "plugins": ["opencode-acme-plugin"]
+}
+```

@@ -1,0 +1,38 @@
+---
+title: "Pengenalan Console"
+description: "OpenCode Console adalah layanan opsional yang menambahkan ruang kerja tim, inferensi model, anggaran, kebijakan, dan pencarian web terkelola."
+---
+
+[OpenCode Console](https://opencode.ai/console) adalah layanan opsional yang memberikan manfaat tambahan saat
+menggunakan OpenCode, baik sendiri maupun sebagai tim.
+
+- [Ruang kerja](/console/workspaces) untuk berbagi akses dengan [tim](/console/members) Anda
+- [Inferensi](/console/models) untuk model proprietari maupun sumber terbuka
+- [Penyedia](/console/providers) untuk menghubungkan akun penyedia Anda sendiri melalui gateway Console
+- Pelacakan penggunaan dan kontrol [anggaran](/console/budgets)
+- Terapkan kebijakan seluruh tim untuk mengendalikan perilaku OpenCode
+- [Pencarian web](/console/websearch)
+- [Harness](/console/harnesses) untuk memakai model Console dari Claude Code, Codex, dan agen lain
+- [Gateway](/console/gateways) untuk merutekan model Console melalui LiteLLM, Bifrost, Portkey, dan Kong AI Gateway
+- [OpenCode Go, Go Plus, dan Go Teams](/console/go), langganan bulanan $10, $40, dan $20/anggota untuk akses model sumber terbuka
+
+## Mulai
+
+Anda dapat memakai Console sendiri. Kecuali Anda mendaftar melalui undangan, Anda mulai di
+[ruang kerja pribadi](/console/workspaces#your-first-workspace).
+
+1. Masuk ke [Console](https://opencode.ai/console).
+2. Di sidebar, buka **Go subscription** untuk [berlangganan](/console/go), **Billing** untuk [menambah kredit](/console/billing#add-credits),
+   atau **API › BYOK** untuk [menghubungkan penyedia](/console/providers).
+3. Jalankan `/connect` di OpenCode lalu pilih ruang kerja.
+4. Secara opsional, [undang](/console/members#invite-members) tim Anda.
+
+```text
+/connect
+```
+
+## Kebijakan
+
+Pemilik dan admin mengelola akses penyedia dan alat di **Rules**. Klien yang terhubung menerima aturan yang berlaku bagi
+mereka sebagai [pernyataan kebijakan](/policies#console) dalam waktu sekitar satu menit. Aturan ini menimpa pengaturan pengguna dan proyek.
+Preferensi terkelola dan berkas konfigurasi sistem tetap lebih tinggi daripada ruang kerja. Lihat [prioritas](/policies#precedence).

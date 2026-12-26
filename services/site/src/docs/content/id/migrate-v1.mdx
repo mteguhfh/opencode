@@ -1,0 +1,637 @@
+---
+title: "Migrasi dari V1"
+description: "Tingkatkan dari OpenCode 1 ke OpenCode 2, yang memiliki perubahan yang merusak pada plugin, API server, dan konfigurasi klien terminal."
+---
+
+OpenCode 1 dan OpenCode 2 sama-sama memakai perintah `opencode` dan tidak lagi diinstal berdampingan secara default. Hapus
+instalasi V1 yang dikelola package manager sebelum menginstal V2; penginstal curl V2 menggantikan biner V1.
+
+## Perubahan yang merusak
+
+V2 memiliki tiga perubahan yang merusak yang disengaja:
+
+- [Plugin](/build/plugins/migrate-v1) memakai API plugin baru.
+- [API server dan klien](#server-api-and-clients) memiliki kontrak baru.
+- [Konfigurasi klien terminal](/cli/config) berpindah dari berkas `tui.json(c)` berlapis ke satu berkas global `cli.json`
+  (dimigrasi otomatis).
+
+Fungsionalitas V1 yang didukung di luar area tersebut dimaksudkan tetap kompatibel dengan V1. Beberapa bidang yang diterima
+skema V1 tidak pernah memiliki padanan V2 dan sengaja diabaikan; bidang-bidang ini dicantumkan di bawah
+[Bidang yang diterima tetapi tidak didukung](#accepted-but-unsupported-fields).
+
+Bidang konfigurasi server yang didukung, definisi agen, definisi perintah, keahlian, dan berkas lain di `.opencode/`
+yang sudah ada harus tetap berfungsi tanpa perubahan. Jika perilaku yang didukung yang dijelaskan dalam panduan ini berhenti berfungsi di V2, anggap itu
+bug kompatibilitas alih-alih persyaratan migrasi yang diharapkan.
+
+<Callout type="tip">
+  Jika fungsionalitas V1 yang didukung tidak berfungsi di V2, ikuti panduan pelaporan masalah di
+  [Pemecahan masalah](/troubleshooting) dan laporkan masalah kompatibilitas.
+</Callout>
+
+## Instal V2
+
+Instal klien terminal V2 dengan [petunjuk instalasi](/#cli).
+
+Anda tidak perlu menulis ulang semuanya sebelum memulai V2. Migrasi yang praktis adalah:
+
+1. Simpan konfigurasi dan definisi berbasis berkas yang ada.
+2. Mulai V2 dan verifikasi model, kredensial, agen, izin, dan server MCP.
+3. Port plugin, karena implementasi plugin V1 tidak berjalan di V2.
+4. Port integrasi yang memanggil API server.
+5. Konversi konfigurasi ke bentuk V2 native saat Anda siap. Langkah ini opsional.
+
+Simpan salinan penyiapan V1 Anda saat memvalidasi migrasi. V1 dan V2 memakai lokasi konfigurasi yang sama, jadi jangan
+arahkan V1 ke berkas setelah mengonversinya ke bentuk khusus V2 native.
+
+## Konfigurasi
+
+Bagian ini mencakup konfigurasi JSON/JSONC dan definisi berbasis berkas di bawah `.opencode/`.
+
+### Gunakan konfigurasi yang ada
+
+V2 membaca konfigurasi sistem, global, dan proyek yang ada dari lokasi yang sama dengan V1:
+
+```text
+/Library/Application Support/opencode/opencode.json(c)
+/etc/opencode/opencode.json(c)
+%ProgramData%\opencode\opencode.json(c)
+/Library/Managed Preferences/<user>/ai.opencode.managed.plist
+/Library/Managed Preferences/ai.opencode.managed.plist
+~/.config/opencode/opencode.json(c)
+<project>/opencode.json(c)
+<project>/.opencode/opencode.json(c)
+```
+
+V2 menormalkan bidang V1 yang didukung dan bidang V2 native di memori tanpa menulis ulang berkas
+sumber. Konfigurasi V1 yang didukung yang ada dimaksudkan tetap berfungsi, jadi Anda tidak perlu mengonversinya untuk mencoba atau mengadopsi
+V2.
+
+Seperti di V1, konfigurasi sistem dan preferensi terkelola macOS memiliki prioritas tertinggi, sehingga pengaturannya menimpa
+berkas global dan proyek. [Kebijakan](/policies#precedence) mereka, termasuk `enabled_providers` dan
+`disabled_providers` yang dimigrasi, juga lebih tinggi daripada kebijakan global dan proyek. Menimpa pengaturan tidak dapat menghentikan pengguna menambahkan
+penyedia, server MCP, agen, atau plugin, jadi nyatakan pembatasan yang ditegakkan admin sebagai `policies` alih-alih
+pengaturan biasa seperti `permissions`.
+
+### Minta OpenCode bermigrasi
+
+Format konfigurasi V1 tetap didukung. Format V2 native opsional dan membuat beberapa pengaturan lebih eksplisit dan
+ergonomis.
+
+Jalur migrasi yang disarankan adalah meminta OpenCode memperbarui konfigurasi untuk Anda:
+
+```text
+Migrate my OpenCode configuration, including file-based definitions, from the V1 format to the native V2 format.
+Preserve its behavior and all unrelated settings.
+```
+
+OpenCode dapat memeriksa berkas lengkap, menerapkan perubahan relevan di bawah, dan menghindari menulis ulang pengaturan yang tidak perlu
+diubah. Konversi tidak perlu terjadi sekaligus: bidang V1 yang didukung dan bidang V2 native boleh berdampingan di tingkat teratas.
+Saat kedua bentuk mengatur nilai kanonik yang sama, nilai V2 native yang valid lebih diutamakan terlepas dari urutan kunci JSON.
+
+Pencampuran bertingkat sengaja dibatasi. OpenCode mengenali anggota V1 dan V2 campuran di dalam `mcp`, `compaction`, dan
+`experimental`, tetapi tidak menyimpulkan format secara rekursif di dalam masing-masing agen, penyedia, perintah, atau model. Simpan
+setiap entri bertingkat itu sepenuhnya dalam satu format. Sintaks V1 yang didukung tetap diam dengan sendirinya; nilai yang cacat,
+bidang lama yang tidak didukung, dan nilai V1/V2 yang bertentangan menghasilkan peringatan sementara pengaturan valid lain yang tidak terkait terus dimuat.
+
+### Izin dan alat
+
+V1 mengelompokkan efek izin berdasarkan alat. V2 memakai satu array `permissions` berurutan, sehingga prioritas dan pengecualian menjadi eksplisit:
+
+```jsonc
+// V1
+{
+  "permission": {
+    "bash": {
+      "git push *": "ask"
+    },
+    "edit": "allow"
+  },
+  "tools": {
+    "websearch": false
+  }
+}
+
+// V2
+{
+  "permissions": [
+    { "action": "shell", "resource": "git push *", "effect": "ask" },
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "websearch", "resource": "*", "effect": "deny" }
+  ]
+}
+```
+
+Aksi izin juga berubah: `bash` kini `shell`, `task` kini `subagent`, dan `write` serta `patch` kini `edit`.
+Lihat [Izin](/permissions) untuk format aturan V2 berurutan.
+
+Todo nonaktif secara default di V2. Untuk mengaktifkannya, gunakan flag eksperimental. Fitur ini dapat berubah atau dihapus di rilis mendatang;
+lihat [Eksperimental](/config#experimental).
+
+```jsonc
+{
+  "experimental": {
+    "todo": true,
+  },
+}
+```
+
+<Callout type="warning">
+  V1 bertanya sebelum mengakses jalur di luar proyek. V2 tidak: `external_directory` diizinkan secara default. Untuk mempertahankan
+  perilaku V1, tambahkan `{ "action": "external_directory", "resource": "*", "effect": "ask" }` ke `permissions`.
+</Callout>
+
+### Agen dan mode
+
+Peta tunggal `agent` dan peta `mode` yang sudah usang menjadi `agents`. Bidang agen menjadi lebih konsisten dengan sisa
+konfigurasi V2:
+
+```jsonc
+// V1
+{
+  "agent": {
+    "reviewer": {
+      "prompt": "Review for correctness and missing tests.",
+      "model": "anthropic/claude-sonnet-5-5",
+      "variant": "high",
+      "disable": false,
+      "permission": {
+        "edit": "deny"
+      }
+    }
+  }
+}
+
+// V2
+{
+  "agents": {
+    "reviewer": {
+      "system": "Review for correctness and missing tests.",
+      "model": "anthropic/claude-sonnet-5-5#high",
+      "disabled": false,
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" }
+      ]
+    }
+  }
+}
+```
+
+`prompt` menjadi `system`, `disable` menjadi `disabled`, dan `variant` terpisah bergabung ke referensi model setelah `#`.
+`maxSteps` menjadi `steps`. Entri dari peta `mode` lama menjadi agen utama.
+
+[`request.body`](/agents#request) agen dipertahankan tetapi tidak dikirim ke model, jadi `temperature`, `top_p`, dan `options`
+V1 tidak berefek di sana. Atur pada varian model sebagai gantinya. DeepSeek hanya menerapkan `temperature` saat thinking nonaktif, jadi
+varian ini menonaktifkan thinking juga:
+
+```jsonc title="opencode.jsonc"
+{
+  "providers": {
+    "opencode": {
+      "models": {
+        "deepseek-v4.1-flash": {
+          "variants": [{ "id": "review", "body": { "thinking": { "type": "disabled" }, "temperature": 0.2 } }],
+        },
+      },
+    },
+  },
+  "agents": {
+    "reviewer": { "model": "opencode/deepseek-v4.1-flash#review" },
+  },
+}
+```
+
+Gunakan `body` untuk bidang JSON penyedia dan `settings` untuk opsi paket penyedia. Lihat [opsi model](/models#options).
+
+### Snapshot
+
+Ganti nama bidang tunggal `snapshot` menjadi `snapshots`. Nilai boolean-nya tidak berubah:
+
+```jsonc
+// V1
+{ "snapshot": false }
+
+// V2
+{ "snapshots": false }
+```
+
+### Media
+
+Ganti nama objek tunggal `attachment` menjadi `media`. Pengaturan gambar bertingkat mempertahankan nama yang sama:
+
+```jsonc
+// V1
+{ "attachment": { "image": { "auto_resize": true } } }
+
+// V2
+{ "media": { "image": { "auto_resize": true } } }
+```
+
+### Server MCP
+
+V2 mengelompokkan server di bawah `mcp.servers`, mengganti `enabled` dengan kebalikannya `disabled`, dan memisahkan tujuan timeout:
+
+```jsonc
+// V1
+{
+  "mcp": {
+    "playwright": {
+      "type": "local",
+      "command": ["npx", "@playwright/mcp"],
+      "enabled": true,
+      "timeout": 30000
+    }
+  }
+}
+
+// V2
+{
+  "mcp": {
+    "servers": {
+      "playwright": {
+        "type": "local",
+        "command": ["npx", "@playwright/mcp"],
+        "disabled": false,
+        "timeout": {
+          "catalog": 30000,
+          "execution": 30000
+        }
+      }
+    }
+  }
+}
+```
+
+Bidang OAuth remote memakai snake case: `clientId` menjadi `client_id`, `clientSecret` menjadi `client_secret`,
+`callbackPort` menjadi `callback_port`, dan `redirectUri` menjadi `redirect_uri`. Nilai `experimental.mcp_timeout` V1
+juga menjadi nilai default `mcp.timeout.catalog` dan `mcp.timeout.execution`. Lihat [Server MCP](/mcp-servers).
+
+### Perangkuman
+
+V2 mengelompokkan anggaran token konteks yang dipertahankan di bawah `keep` dan memberi nama yang lebih jelas pada cadangannya:
+
+```jsonc
+// V1
+{
+  "compaction": {
+    "preserve_recent_tokens": 8000,
+    "reserved": 20000
+  }
+}
+
+// V2
+{
+  "compaction": {
+    "keep": {
+      "tokens": 8000
+    },
+    "buffer": 20000
+  }
+}
+```
+
+Jumlah token V1 terbawa apa adanya. V2 juga menerima persentase jendela model, seperti `"buffer": "15%"`,
+yang cocok untuk model dengan ukuran jendela berbeda.
+
+`auto` mempertahankan namanya. V2 tidak memiliki bidang native `tail_turns` atau `prune`; kedua bidang lama diabaikan dengan peringatan. Konteks
+terbaru dipertahankan berdasarkan anggaran token sebagai gantinya. Lihat [Perangkuman](/compaction).
+
+### Keahlian
+
+V1 memisahkan jalur dan URL keahlian tambahan. V2 menggabungkan keduanya menjadi satu array berurutan:
+
+```jsonc
+// V1
+{
+  "skills": {
+    "paths": ["./team-skills"],
+    "urls": ["https://example.com/skills/"]
+  }
+}
+
+// V2
+{
+  "skills": ["./team-skills", "https://example.com/skills/"]
+}
+```
+
+Berkas keahlian yang ada dan penemuan otomatis `.opencode/skills/` tidak berubah. Lihat [Keahlian](/skills).
+
+### Perintah
+
+Ganti nama peta tunggal `command` menjadi `commands` dan `subtask` menjadi `subagent`. Gabungkan `variant` model yang terpisah ke referensi model:
+
+```jsonc
+// V1
+{
+  "command": {
+    "review": {
+      "template": "Review the current changes.",
+      "model": "anthropic/claude-sonnet-5-5",
+      "variant": "high",
+      "subtask": true
+    }
+  }
+}
+
+// V2
+{
+  "commands": {
+    "review": {
+      "template": "Review the current changes.",
+      "model": "anthropic/claude-sonnet-5-5#high",
+      "subagent": true
+    }
+  }
+}
+```
+
+`template`, `description`, dan `agent` mempertahankan namanya. `subtask` lama tetap diterima; perintah yang didelegasikan kini berjalan
+otomatis di latar belakang dan melaporkan hasilnya ke sesi induk. Definisi perintah Markdown yang ada tetap didukung.
+Lihat [Perintah](/commands).
+
+### Referensi
+
+Ganti nama peta tunggal `reference` yang sudah usang menjadi `references`:
+
+```jsonc
+// V1
+{ "reference": { "docs": "../docs" } }
+
+// V2
+{ "references": { "docs": "../docs" } }
+```
+
+V1 sudah menerima `references`, jadi tidak ada perubahan yang diperlukan saat berkas memakainya. Entri referensi mempertahankan
+bentuk yang sama. Lihat [Referensi](/references).
+
+### Penyedia
+
+Ganti nama peta tunggal `provider` menjadi `providers`. V2 memisahkan paket runtime, endpoint, dan pengaturan permintaan:
+
+```jsonc
+// V1
+{
+  "provider": {
+    "acme": {
+      "npm": "@ai-sdk/openai-compatible",
+      "api": "https://llm.example.com/v1",
+      "options": {
+        "apiKey": "{env:ACME_API_KEY}"
+      }
+    }
+  }
+}
+
+// V2
+{
+  "providers": {
+    "acme": {
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": {
+        "baseURL": "https://llm.example.com/v1",
+        "apiKey": "{env:ACME_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+`npm` V1 menjadi `package`, dan paket AI SDK menerima prefiks `aisdk:`. `api` menjadi `settings.baseURL`. `options`
+penyedia dipisahkan menjadi `settings`, `headers`, dan `body` sesuai peran permintaannya. `options.setCacheKey`
+menjadi `compatibility.supportsPromptCacheKey` pada penyedia. Lihat [Penyedia](/providers).
+
+V2 menggabungkan dua namespace penyedia lama:
+
+| ID penyedia V1             | ID penyedia V2 kanonik |
+| -------------------------- | ---------------------- |
+| `azure-cognitive-services` | `azure`                |
+| `google-vertex-anthropic`  | `google-vertex`        |
+
+Migrasi bidang penyedia, agen, perintah, dan filter penyedia V1 yang tidak ambigu memakai ID kanonik ini. Bidang `model`
+tingkat atas yang dibagikan mempertahankan ID penyedia persisnya karena sintaks yang sama valid di konfigurasi V2 native; perbarui bidang itu
+ke ID kanonik saat memigrasi penyedia bawaan lama.
+
+### Model dan varian
+
+Model tetap bertingkat di bawah penyedianya, tetapi beberapa bidang model menjadi lebih eksplisit:
+
+- `id` menjadi `modelID`.
+- `tool_call` dan `modalities` menjadi `capabilities.tools`, `capabilities.input`, dan `capabilities.output`.
+- `status` bernilai `"deprecated"` menjadi `disabled: true`.
+- Biaya cache berpindah dari `cache_read` dan `cache_write` ke `cache.read` dan `cache.write`.
+- `options` khusus penyedia menjadi `settings`.
+- Objek variants V1 menjadi array V2 dengan `id` pada setiap entri.
+
+```jsonc
+// V1
+{
+  "variants": {
+    "high": {
+      "reasoningEffort": "high"
+    }
+  }
+}
+
+// V2
+{
+  "variants": [
+    {
+      "id": "high",
+      "settings": {
+        "reasoningEffort": "high"
+      }
+    }
+  ]
+}
+```
+
+Lihat [Model](/models) untuk bentuk model native lengkap.
+
+### Bidang yang didukung tanpa padanan native langsung
+
+Sebagian besar bidang yang mempertahankan bentuk sama, termasuk `shell`, `model`, `default_agent`, `watcher`, `formatter`,
+`instructions`, `enterprise`, dan `tool_output`, tidak memerlukan migrasi.
+
+V2 menerima dan mempertahankan konfigurasi `lsp`, tetapi tidak menjalankan server bahasa, mengekspos alat LSP, atau menghasilkan diagnostik LSP.
+Ganti alur kerja yang bergantung pada kapabilitas tersebut dengan perintah lint, typecheck, atau kompilator proyek.
+
+Filter penyedia V1 tidak memiliki bidang konfigurasi V2 native satu-ke-satu, tetapi perilakunya tetap didukung melalui
+[kebijakan](/policies):
+
+- `enabled_providers` menjadi kebijakan penyedia internal yang menolak secara default diikuti izin untuk penyedia yang tercantum.
+- `disabled_providers` menjadi kebijakan penolakan internal untuk penyedia yang tercantum.
+- `autoupdate` menjadi `update`: `false` dipetakan ke `"disable"`, `"notify"` dipetakan ke `"notify"`, dan `true` dipetakan ke `"auto"`.
+- `small_model` menjadi pilihan `model` untuk agen `title` bawaan. Konfigurasi V2 native sebaiknya memakai
+  `agents.title.model` sebagai gantinya.
+
+Anda boleh menyimpan bidang ini dalam sintaks V1. OpenCode menormalkannya tanpa peringatan.
+
+### Bidang yang diterima tetapi tidak didukung
+
+Skema V1 juga menerima bidang yang tidak memiliki perilaku V2 yang didukung. V2 mengabaikan nilai ini dan mengeluarkan peringatan agar
+tidak disalahartikan sebagai konfigurasi aktif:
+
+- `logLevel`: gunakan `OPENCODE_LOG_LEVEL` saat memulai OpenCode.
+- `server`: gunakan layanan V2 dan opsi server eksplisit; API server adalah perubahan yang merusak yang disengaja.
+- `subagent_depth` tingkat atas: gunakan `experimental.subagent_depth` sebagai gantinya.
+- `compaction.tail_turns` dan `compaction.prune`: V2 memakai `compaction.keep.tokens` dan perangkuman berbasis titik pemeriksaan sebagai gantinya.
+- `name` agen di dalam konfigurasi JSON V1.
+- Entri MCP V1 yang hanya enabled tanpa `type`.
+- Bidang eksperimental V1 `batch_tool`, `openTelemetry`, `primary_tools`, dan `continue_loop_on_deny`.
+- Bidang penyedia V1 `id`, `whitelist`, dan `blacklist`.
+- Bidang model penyedia V1 `release_date`, `attachment`, `reasoning`, `temperature`, `experimental`, nilai non-`deprecated` untuk `status`,
+  dan `interleaved` boolean.
+
+Mengabaikan bidang ini disengaja dan bukan regresi kompatibilitas. Jika V2 tidak mempertahankan perilaku yang diidentifikasi
+sebagai didukung di tempat lain dalam panduan ini, ikuti panduan pelaporan masalah di [Pemecahan masalah](/troubleshooting).
+
+### Berkas agen
+
+Berkas agen V1 dapat memakai `agent/`, `agents/`, `mode/`, atau `modes/`. V2 tetap menemukan keempat direktori. Lokasi V2
+yang disarankan adalah:
+
+```text
+.opencode/agents/<name>.md
+```
+
+Berkas di bawah direktori `mode/` atau `modes/` V1 mewakili agen utama. Saat memindahkannya ke `agents/`, tambahkan
+`mode: primary` ke frontmatter-nya. Berkas di bawah `agent/` dapat dipindahkan ke `agents/` tanpa mengubah ID yang diturunkan dari jalurnya.
+
+Saat mengonversi frontmatter ke bidang V2 native:
+
+- Pertahankan body Markdown sebagai instruksi sistem agen.
+- Ganti nama `prompt` menjadi `system` saat muncul di konfigurasi JSON; body berkas tidak memerlukan bidang `system`.
+- Ganti nama `disable` menjadi `disabled` dan `permission` menjadi `permissions`.
+- Gabungkan `model` dan `variant` sebagai `provider/model#variant`.
+- Atur opsi sampling dan penyedia pada varian model, seperti ditunjukkan [di atas](#agents-and-modes).
+- Jika berkas mengatur `name` string di frontmatter, nilai itu digunakan sebagai ID agen alih-alih jalur berkas; hilangkan `name` atau cocokkan kunci `agents.<id>` di `opencode.json` agar keduanya bergabung menjadi satu agen.
+
+Frontmatter agen V1 sudah usang tetapi masih diterjemahkan otomatis. Setiap berkas dibaca sebagai satu format. Berkas yang
+memakai `permissions`, `request`, `system`, atau `disabled` dibaca sebagai V2, dan bidang V1 di dalamnya, seperti `tools`,
+`permission`, atau `temperature`, diabaikan dengan peringatan di log. Berkas lain yang memakai bidang V1 dibaca
+sebagai V1. Konversi frontmatter berkas sekaligus alih-alih mencampur kedua format. Lihat [Agen](/agents).
+
+### Berkas perintah
+
+Berkas perintah V1 dapat memakai `command/` atau `commands/`. V2 menemukan keduanya. Lokasi yang disarankan adalah:
+
+```text
+.opencode/commands/<name>.md
+```
+
+Pindahkan berkas dari `command/` ke jalur relatif yang sama di bawah `commands/` untuk mempertahankan nama perintah. Body Markdown tetap
+menjadi templat perintah, dan frontmatter `description` serta `agent` mempertahankan nama yang sama. Ganti nama `subtask` menjadi `subagent` untuk memakai
+nama native bagi delegasi latar belakang. Jika frontmatter memiliki bidang `model` dan `variant` terpisah, tambahkan varian ke model dan hapus `variant`:
+
+```yaml
+# V1
+model: anthropic/claude-sonnet-5-5
+variant: high
+subtask: true
+
+# V2
+model: anthropic/claude-sonnet-5-5#high
+subagent: true
+```
+
+Lihat [Perintah](/commands).
+
+### Berkas keahlian
+
+V2 menemukan keahlian dari `.opencode/skill/` dan `.opencode/skills/`. Tata letak yang disarankan adalah:
+
+```text
+.opencode/skills/<skill-id>/SKILL.md
+```
+
+Pindahkan seluruh direktori keahlian, bukan hanya `SKILL.md`, agar skrip relatif, referensi, dan berkas pendukung lain tetap tersedia.
+Jaga nama direktori tetap stabil untuk mempertahankan ID keahlian. Frontmatter keahlian dan body Markdown yang ada tidak
+memerlukan penulisan ulang V2. Lihat [Keahlian](/skills).
+
+### Berkas instruksi
+
+Berkas `AGENTS.md` yang ada tetap di tempatnya. V2 menemukan `~/.config/opencode/AGENTS.md` global dan berkas `AGENTS.md`
+di sekitar dari direktori saat ini hingga home. Untuk proyek di luar home, penemuan berhenti di akar proyek.
+
+V2 mempertahankan fallback `CLAUDE.md` V1: direktori tanpa `AGENTS.md` memakai `CLAUDE.md`-nya, dan `~/.claude/CLAUDE.md`
+menggantikan `AGENTS.md` global yang hilang. `OPENCODE_DISABLE_CLAUDE_CODE` melewati setiap `CLAUDE.md`, dan begitu juga
+`OPENCODE_DISABLE_CLAUDE_CODE_PROMPT`, yang di V1 hanya melewati `~/.claude/CLAUDE.md`. Berbeda dari V1, yang berhenti pada
+nama berkas pertama yang ditemukan di mana pun di pohon, V2 memilih per direktori, sehingga `AGENTS.md` di akar tidak lagi menyembunyikan
+`CLAUDE.md` bertingkat. Lihat [Instruksi](/instructions).
+
+## Konfigurasi klien terminal
+
+V2 mengganti berkas `tui.json(c)` V1 berlapis dengan satu berkas konfigurasi klien terminal global:
+
+```text
+~/.config/opencode/cli.json
+```
+
+Klien terminal memiliki berkas ini; layanan latar belakang tidak memuatnya. Saat `cli.json` tidak ada, startup
+klien terminal V2 pertama memigrasi pengaturan `tui.json` global yang didukung dan preferensi tersimpan sambil membiarkan berkas V1
+tidak berubah. Konfigurasi klien lokal proyek tidak dimigrasi karena konfigurasi klien V2 bersifat global. Lihat
+[Pengaturan CLI](/cli/config) untuk referensi pengaturan klien saat ini.
+
+Setelah `cli.json` ada, suntingan pada `tui.json` diabaikan. Lihat [`tui.json` Lama](/cli/config#legacy-tuijson).
+
+## Plugin
+
+Ganti nama `plugin` menjadi `plugins`. Ganti tuple paket-dan-opsi dengan objek:
+
+```jsonc
+// V1
+{
+  "plugin": ["opencode-example-plugin", ["./plugin/local.ts", { "enabled": true }]]
+}
+
+// V2
+{
+  "plugins": [
+    "opencode-example-plugin",
+    {
+      "package": "./plugin/local",
+      "options": { "enabled": true }
+    }
+  ]
+}
+```
+
+V2 menemukan plugin lokal dari `.opencode/plugin/` dan `.opencode/plugins/`; gunakan `.opencode/plugins/` untuk berkas V2.
+Jalur lokal yang dikonfigurasi harus direktori, jadi pindahkan plugin yang diporting ke `./plugin/local/index.ts`.
+
+<Callout type="warning">
+  Implementasi plugin V1 tidak berjalan di V2. Memindahkan berkas atau mengganti nama entri konfigurasinya tidak cukup.
+</Callout>
+
+Port entrypoint, hook, alat, event, dan ekspor paket dengan [panduan migrasi plugin](/build/plugins/migrate-v1) khusus.
+
+## API server dan klien
+
+OpenCode 2 memiliki API server yang direvisi dan lebih ergonomis serta sekumpulan klien baru. Integrasi yang memanggil API server V1
+harus bermigrasi ke API V2.
+
+Gunakan paket `@opencode/client` untuk mengakses API V2 yang dirilis. Lihat [referensi API](/build/api) yang dihasilkan untuk
+endpoint, tipe permintaan, dan responsnya.
+
+### Autentikasi server
+
+Server V2 masih memakai autentikasi HTTP Basic, dengan perubahan berikut:
+
+- `OPENCODE_PASSWORD` mengatur kata sandi. `OPENCODE_SERVER_PASSWORD` masih berfungsi.
+- `OPENCODE_SERVER_USERNAME` tidak lagi didukung. Nama pengguna selalu `opencode`.
+
+```bash
+# V1
+OPENCODE_SERVER_USERNAME=alice OPENCODE_SERVER_PASSWORD=secret opencode serve
+
+# V2
+OPENCODE_PASSWORD=secret opencode serve
+```
+
+Lihat [Web](/cli/web#authentication).
+
+## Verifikasi penyiapan Anda
+
+Verifikasi model, kredensial penyedia, agen, izin, server MCP, dan plugin Anda di suatu proyek sebelum mengandalkan V2
+untuk pekerjaan rutin. Simpan penyiapan V1 Anda sampai Anda mengonfirmasi perilaku V2 yang diperlukan, dan jangan arahkan V1 ke
+konfigurasi yang telah Anda konversi ke bentuk V2 native.

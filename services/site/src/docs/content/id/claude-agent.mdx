@@ -1,0 +1,179 @@
+---
+title: "Claude Agent"
+description: "Gunakan paket Claude atau login Claude Code di OpenCode melalui Claude Agent, yang menjalankan Claude Code di mesin Anda."
+noindex: true
+---
+
+Gunakan paket Claude Anda atau login Claude Code lainnya. Claude Agent menjalankan Claude Code di mesin Anda, jadi instal Claude Code
+2.1.248 atau lebih baru dan masuk terlebih dahulu.
+
+```bash
+claude auth login
+```
+
+Lalu hubungkan **Claude Agent** dan pilih model. Daftar model berasal dari Claude Code. Tingkat effort adalah varian, seperti
+`claude-agent/opus#high`.
+
+```text
+/connect
+# Select Claude Agent.
+/models
+```
+
+Anda juga dapat terhubung dari CLI dengan `auth login claude-agent`.
+
+OpenCode menemukan `claude` di `PATH` Anda. Untuk memakai salinan lain, tetapkan `OPENCODE_CLAUDE_PATH` di server.
+
+```bash
+opencode service set env OPENCODE_CLAUDE_PATH /opt/claude/bin/claude
+```
+
+## Cara kerjanya
+
+Claude Code memanggil model, dan OpenCode melakukan semua hal lainnya.
+
+- Claude mendapatkan prompt sistem Claude Code, ditambah prompt agen Anda, berkas `AGENTS.md`, keahlian, dan instruksi MCP.
+- Claude memakai alat dan izin OpenCode, bukan alat bawaan Claude Code.
+- Pengaturan Claude Code Anda, berkas `CLAUDE.md`, hook, server MCP, keahlian, dan memori tidak dimuat.
+- OpenCode menjalankan perangkuman dan subagen.
+- Anda dapat beralih antara Claude Agent dan model lain dalam sesi yang sama.
+
+## Biaya
+
+Biaya bergantung pada cara Claude Code masuk.
+
+| Login | Biaya yang ditampilkan |
+| --- | --- |
+| Langganan Claude | Tidak ada, paket Anda mencakupnya |
+| Kunci API Anthropic, atau Claude Platform di AWS atau Google Cloud | Harga Anthropic |
+| Amazon Bedrock | Harga Bedrock, atau harga Anthropic di Bedrock Mantle |
+| Google Vertex | Harga Vertex |
+| Microsoft Foundry | Harga Azure |
+| Base URL kustom | Tidak ada |
+
+## Konfigurasi
+
+Pengaturan koneksi pada penyedia `claude-agent` diteruskan ke Claude Code. Pengaturan itu menimpa variabel yang sama yang ditetapkan di
+shell Anda.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "claude-agent": {
+      "settings": {
+        "baseURL": "https://llm-proxy.example.com/anthropic",
+      },
+      "headers": {
+        "X-Gateway-Tenant": "engineering",
+      },
+    },
+  },
+}
+```
+
+| Konfigurasi | Variabel Claude Code |
+| --- | --- |
+| `settings.baseURL` | `ANTHROPIC_BASE_URL` |
+| `settings.apiKey` | `ANTHROPIC_API_KEY` |
+| `settings.authToken` | `ANTHROPIC_AUTH_TOKEN` |
+| `settings.headerTimeout` | `API_TIMEOUT_MS` |
+| `settings.chunkTimeout` | `CLAUDE_STREAM_IDLE_TIMEOUT_MS` |
+| `settings.configDir` | `CLAUDE_CONFIG_DIR` |
+| `headers` | `ANTHROPIC_CUSTOM_HEADERS` |
+| `body` | `CLAUDE_CODE_EXTRA_BODY` |
+
+Tetapkan pada model untuk menimpa nilai penyedia bagi model tersebut.
+
+## Gunakan akun Claude kedua
+
+Masuk ke akun kedua di foldernya sendiri. Login biasa Anda tetap tidak berubah.
+
+```bash
+CLAUDE_CONFIG_DIR="$HOME/.claude-2" claude auth login
+```
+
+Di PowerShell:
+
+```powershell
+$env:CLAUDE_CONFIG_DIR = "$HOME\.claude-2"; claude auth login
+```
+
+Lalu tambahkan model yang memakai folder tersebut:
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "claude-agent": {
+      "models": {
+        "sonnet-2": {
+          "modelID": "sonnet",
+          "name": "Sonnet (Claude 2)",
+          "settings": { "configDir": "~/.claude-2" },
+        },
+      },
+    },
+  },
+}
+```
+
+Untuk memakai satu akun bagi setiap model dalam proyek, tetapkan `settings.configDir` pada penyedia di konfigurasi proyek tersebut
+sebagai gantinya.
+
+## Rotasi antar akun
+
+Jika Anda memiliki beberapa akun yang dapat dipertukarkan, OpenCode dapat beralih ke akun berikutnya saat suatu akun mencapai batas penggunaannya.
+Masuk ke setiap akun tambahan di foldernya sendiri. Login Anda yang ada di `~/.claude` dapat dibiarkan apa adanya:
+
+```bash
+CLAUDE_CONFIG_DIR="$HOME/.claude-1" claude auth login
+```
+
+Lalu cantumkan foldernya:
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "claude-agent": {
+      "settings": { "configDir": ["~/.claude", "~/.claude-1"] },
+    },
+  },
+}
+```
+
+Percakapan tetap di akun yang terakhir menjawabnya, dan percakapan baru dimulai pada akun yang terakhir berhasil. Rotasi hanya
+berlaku untuk login langganan Claude, bukan untuk `apiKey` atau `authToken`.
+
+## Pencarian web
+
+Claude Agent juga dapat melayani pencarian web OpenCode dengan WebSearch milik Claude Code, sehingga pencarian dihitung ke paket Claude
+Anda alih-alih memerlukan kunci API pencarian. Setiap model dapat memakainya. Pilih di `opencode.jsonc`:
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "websearch": {
+    "provider": "claude-agent",
+  },
+}
+```
+
+Lihat [Pencarian web](/websearch#claude-agent) untuk detailnya.
+
+## Batasan
+
+- Claude Code harus terinstal di mesin yang sama dengan server OpenCode. Claude Agent tidak tersedia di ruang kerja remote.
+- Prompt sistem Claude Code menggantikan prompt bawaan OpenCode. Prompt agen kustom tetap berlaku.
+- Temperature, top-p, top-k, seed, dan stop sequence tidak didukung.
+- Hook plugin `http.request` dan `http.response` tidak berjalan, karena Claude Code yang melakukan panggilan API.
+- Fitur Claude Code seperti `/usage`, `/loop`, mode otomatis, dan tim agen tidak tersedia.
+
+## Kesalahan
+
+| Kesalahan atau gejala | Periksa |
+| --- | --- |
+| `Claude Code is not installed` | Instal Claude Code, atau tetapkan `OPENCODE_CLAUDE_PATH` ke jalurnya. |
+| `Claude Code is not logged in` | Jalankan `claude auth login`, lalu hubungkan Claude Agent lagi. Dengan `configDir`, jalankan perintah yang ditunjukkan kesalahan untuk folder tersebut. |
+| `Claude Code ... is too old` | Jalankan `claude update`. |

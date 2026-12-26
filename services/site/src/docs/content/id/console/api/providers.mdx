@@ -1,0 +1,111 @@
+---
+title: "API Penyedia"
+description: "Panggil penyedia yang terhubung ke ruang kerja Anda melalui gateway Console dengan kunci Console."
+---
+
+Setiap [penyedia](/console/providers) yang terhubung ke ruang kerja Anda dilayani melalui gateway Console di URL-nya sendiri.
+OpenCode memakainya otomatis setelah `/connect`; panggil langsung untuk memakai penyedia yang sama dari alat Anda sendiri.
+Console menambahkan kredensial penyedia sebelum meneruskan, jadi rahasia penyedia tidak pernah meninggalkan ruang kerja.
+
+```bash
+curl -X POST "https://opencode.ai/inference/custom/conn_.../chat/completions" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "deepseek-v4.1-flash",
+    "messages": [{ "role": "user", "content": "Say hi" }]
+  }'
+```
+
+## URL penyedia
+
+Buka **API › BYOK**, pilih penyedia, dan salin **API URL**-nya.
+
+```text
+https://opencode.ai/inference/custom/<connection_id>
+```
+
+## Autentikasi
+
+Ganti `<token>` dengan [kunci akun layanan](/console/api#service-accounts) yang dibuat di Console. Console menukarnya dengan
+kredensial koneksi sebelum meneruskan.
+
+```text
+Authorization: Bearer <token>
+```
+
+Console juga membaca kunci dari `x-api-key`, `api-key`, atau `x-goog-api-key`, sehingga SDK penyedia berfungsi saat diarahkan ke
+URL koneksi.
+
+## Endpoint
+
+Tambahkan jalur API penyedia ke URL koneksi. Console meneruskan permintaan ke base URL koneksi dan
+mengembalikan respons penyedia tanpa perubahan.
+
+| Format               | Jalur                             |
+| -------------------- | --------------------------------- |
+| Chat Completions     | `/chat/completions`               |
+| Responses API        | `/responses`                      |
+| Anthropic Compatible | `/messages`                       |
+| Google Generative AI | `/models/<model>:generateContent` |
+| Embeddings           | `/embeddings`                     |
+
+Kirim ID model seperti yang muncul di halaman penyedia. Bila model memiliki ID API berbeda di hulu, Console menulis ulangnya.
+Permintaan untuk model yang tidak diaktifkan pada koneksi ditolak.
+
+### Chat Completions
+
+```bash
+curl -X POST "https://opencode.ai/inference/custom/conn_.../chat/completions" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "deepseek-v4.1-flash",
+    "messages": [{ "role": "user", "content": "Say hi" }]
+  }'
+```
+
+### Responses API
+
+```bash
+curl -X POST "https://opencode.ai/inference/custom/conn_.../responses" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-6.1-sol",
+    "input": "Say hi"
+  }'
+```
+
+### Anthropic Compatible
+
+`max_tokens` wajib diisi.
+
+```bash
+curl -X POST "https://opencode.ai/inference/custom/conn_.../messages" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "claude-sonnet-5-5",
+    "max_tokens": 1024,
+    "messages": [{ "role": "user", "content": "Say hi" }]
+  }'
+```
+
+### Google Generative AI
+
+Model dan metode adalah bagian dari jalur. Ganti `:generateContent` dengan `:streamGenerateContent` untuk men-streaming respons.
+
+```bash
+curl -X POST "https://opencode.ai/inference/custom/conn_.../models/gemini-4-argon:generateContent" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "contents": [{ "parts": [{ "text": "Say hi" }] }]
+  }'
+```
+
+## Penggunaan
+
+Permintaan dihitung ke [anggaran](/console/budgets) memakai harga yang ditetapkan pada setiap model. Penyedia
+menagih Anda untuk token.

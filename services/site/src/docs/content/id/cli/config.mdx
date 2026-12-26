@@ -1,0 +1,464 @@
+---
+title: "Pengaturan"
+description: "Konfigurasikan setiap pengaturan CLI dan TUI OpenCode."
+---
+
+Pengaturan CLI hanya mengendalikan klien terminal. Pengaturan ini terpisah dari pengaturan server dan proyek di
+`opencode.json(c)`.
+
+Tekan `Ctrl+P`, lalu pilih **Open settings** untuk mengubah pengaturan umum dari TUI.
+
+<img src={`${import.meta.env.BASE_URL}assets/cli/settings.png`} alt="OpenCode TUI settings dialog" />
+
+## Berkas konfigurasi
+
+OpenCode menyimpan pengaturan CLI dalam satu berkas global:
+
+```text
+~/.config/opencode/cli.json
+```
+
+Saat `$XDG_CONFIG_HOME` ditetapkan, OpenCode memakai:
+
+```text
+$XDG_CONFIG_HOME/opencode/cli.json
+```
+
+Tidak ada berkas pengaturan CLI lokal proyek. Tambahkan JSON Schema terbitan untuk validasi dan pelengkapan otomatis:
+
+```json title="cli.json"
+{
+  "$schema": "https://opencode.ai/v2/cli.json"
+}
+```
+
+OpenCode menambahkan `$schema` saat membuat atau memigrasikan berkas ini. Suntingan yang valid dimuat ulang saat TUI berjalan.
+
+Pengaturan yang tidak dikenal diabaikan. Pertahankan `$schema` agar editor Anda menandai nilai yang tidak valid.
+
+### `tui.json` lama
+
+V1 menyimpan pengaturan klien terminal di `tui.json`. V2 membacanya sekali, sebagai sumber migrasi, dan tidak pernah melapisinya di bawah
+`cli.json`:
+
+- Saat `cli.json` tidak ada, CLI membuatnya dari pengaturan yang didukung di `tui.json` global di sampingnya dan
+  dari preferensi tersimpan di `kv.json` di direktori status.
+- Setelah `cli.json` ada, `tui.json` diabaikan. Suntingan berikutnya padanya tidak berpengaruh, dan Anda dapat menyimpannya atau menghapusnya.
+- Menghapus `cli.json` menjalankan migrasi lagi pada mulai berikutnya.
+- Berkas lama tidak pernah diubah atau dihapus.
+- Hanya `tui.json` global yang dibaca. Berkas `tui.json` lokal proyek dan `tui.jsonc` tidak dimigrasikan.
+
+## Konfigurasi inline
+
+Tetapkan `OPENCODE_CLI_CONFIG_CONTENT` untuk menerapkan pengaturan CLI dari JSON inline:
+
+```sh
+OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}' opencode
+```
+
+OpenCode menggabungkan pengaturan inline di atas `cli.json` global. Objek bertingkat digabungkan, sedangkan array dan nilai skalar
+dari lingkungan menggantikan nilai global. Pengaturan inline tetap berwenang selama variabel ditetapkan.
+
+## Tampilan
+Pilih tema, kendalikan gerakan antarmuka, dan timpa kursor terminal:
+
+```json title="cli.json"
+{
+  "theme": {
+    "name": "tokyonight",
+    "mode": "system"
+  },
+  "animations": true,
+  "cursor": {
+    "style": "block",
+    "blinking": true
+  }
+}
+```
+
+<div class="docs-table-scroll" role="region" aria-label="Appearance settings" tabIndex={0}>
+
+| Pengaturan        | Nilai                                   | Deskripsi                                                                |
+| ----------------- | --------------------------------------- | ------------------------------------------------------------------------ |
+| `theme.name`      | string                                  | Memilih tema bawaan, kustom, atau yang diturunkan dari terminal.         |
+| `theme.mode`      | `system`, `dark`, atau `light`          | Mengikuti tampilan terminal atau mengunci tema ke satu mode warna.       |
+| `animations`      | boolean                                 | Mengaktifkan animasi antarmuka.                                          |
+| `cursor.style`    | `block`, `underline`, `line`, `default` | Menetapkan bentuk kursor. `default` mempertahankan bentuk kursor terminal. |
+| `cursor.blinking` | boolean                                 | Mengendalikan kedipan kursor. Tidak berpengaruh saat gayanya `default`. |
+
+</div>
+
+Lihat [Tema](/cli/theme) untuk memilih dan membuat tema.
+
+## Input
+
+Konfigurasikan penangkapan mouse, penggulungan, konteks editor, tempelan, dan pratinjau gambar prompt:
+
+```json title="cli.json"
+{
+  "mouse": true,
+  "scroll": {
+    "speed": 3,
+    "acceleration": false
+  },
+  "prompt": {
+    "editor": true,
+    "paste": "compact",
+    "image_preview": false,
+    "hints": true
+  }
+}
+```
+
+<div class="docs-table-scroll" role="region" aria-label="Input settings" tabIndex={0}>
+
+| Pengaturan                 | Nilai                           | Deskripsi                                                                   |
+| -------------------------- | ------------------------------- | --------------------------------------------------------------------------- |
+| `mouse`                    | boolean                         | Mengaktifkan penangkapan mouse terminal.                                    |
+| `scroll.speed`             | angka, minimal `0.001`         | Menetapkan jarak tetap per tick input gulir.                                 |
+| `scroll.acceleration`      | boolean                         | Mempercepat penggulungan berulang. Saat diaktifkan, ini lebih diutamakan daripada kecepatan. |
+| `prompt.editor`            | boolean                         | Menyertakan berkas atau pilihan editor aktif sebagai konteks prompt.         |
+| `prompt.paste`             | `compact` atau `full`           | Menampilkan tempelan besar sebagai placeholder ringkas atau teks lengkap.    |
+| `prompt.image_preview`     | boolean                         | Menampilkan pratinjau lampiran gambar di atas input prompt.                  |
+| `prompt.hints`             | boolean                         | Menampilkan petunjuk pintasan agen dan perintah di bawah input prompt.       |
+
+</div>
+
+## Sesi
+
+Konfigurasikan cara sesi TUI layar penuh ditampilkan dan tempat sesi baru dimulai:
+
+```json title="cli.json"
+{
+  "session": {
+    "sidebar": "auto",
+    "scrollbar": false,
+    "submit_scroll": "bottom",
+    "thinking": "hide",
+    "grouping": "auto",
+    "image_preview": false,
+    "tps": true,
+    "markdown": "rendered",
+    "new_location": "launch",
+    "permissions": "prompt"
+  }
+}
+```
+
+<div class="docs-table-scroll" role="region" aria-label="Session settings" tabIndex={0}>
+
+| Pengaturan              | Nilai                       | Deskripsi                                                                    |
+| ----------------------- | --------------------------- | ---------------------------------------------------------------------------- |
+| `session.sidebar`       | `auto` atau `hide`          | Menampilkan sidebar saat ruang memungkinkan atau selalu menyembunyikannya.    |
+| `session.scrollbar`     | boolean                     | Menampilkan scrollbar transkrip.                                             |
+| `session.submit_scroll` | `bottom` atau `keep`        | Melompat ke pesan terbaru saat Anda mengirim prompt, atau mempertahankan posisi Anda. |
+| `session.thinking`      | `show` atau `hide`          | Menampilkan atau menyembunyikan penalaran model secara bawaan.               |
+| `session.grouping`      | `auto` atau `none`          | Mengelompokkan item transkrip terkait atau merender setiap item secara terpisah. |
+| `session.image_preview` | boolean                     | Menampilkan gambar lampiran pengguna dan hasil alat di transkrip.             |
+| `session.tps`           | boolean                     | Menampilkan token output per detik di footer asisten.                        |
+| `session.markdown`      | `source` atau `rendered`    | Menampilkan penanda sintaks Markdown atau menyembunyikannya dalam konten yang dirender. |
+| `session.new_location`  | `launch` atau `inherit`     | Memulai di direktori peluncuran TUI atau mewarisi lokasi sesi aktif.          |
+| `session.permissions`   | `prompt` atau `autoaccept`  | Meminta izin untuk permintaan izin atau menerima setiap permintaan secara otomatis. |
+
+</div>
+
+## Tab
+
+Konfigurasikan strip tab sesi persisten:
+
+```json title="cli.json"
+{
+  "tabs": {
+    "mode": "auto",
+    "scope": "cwd",
+    "layout": "horizontal",
+    "indicators": "status"
+  }
+}
+```
+
+Pengaturan boolean lama `tabs.enabled` tetap didukung: `true` berarti `on` dan `false` berarti `off`. OpenCode membacanya tanpa menulis ulang berkas konfigurasi.
+
+<div class="docs-table-scroll" role="region" aria-label="Tab settings" tabIndex={0}>
+
+| Pengaturan        | Nilai                       | Deskripsi                                                                   |
+| ----------------- | --------------------------- | ----------------------------------------------------------------------------- |
+| `tabs.mode`       | `auto`, `on`, atau `off`    | Menggunakan tab secara otomatis, selalu, atau tidak sama sekali. Mode otomatis menyembunyikannya di dalam Herdr. |
+| `tabs.scope`      | `cwd` atau `global`         | Mempertahankan tab terpisah per direktori kerja atau membaginya secara global. |
+| `tabs.layout`     | `horizontal` atau `vertical` | Menempatkan tab di strip horizontal atau sidebar vertikal.                  |
+| `tabs.indicators` | `status` atau `numbers`     | Menampilkan ikon status atau selalu menampilkan nomor tab.                   |
+
+</div>
+
+Indikator nomor mempertahankan warna status dan animasi latar belakang. Pintasan Ctrl+angka mengganti tab dalam salah satu mode indikator.
+
+### Lencana hasil terminal
+
+Untuk membiarkan terminal yang mendukung OSC 7501 menampilkan hasil belum dibaca, aktifkan **Terminal result badges** di Experiments
+atau tetapkan `"experimental": { "terminal-results": true }` di `cli.json`.
+
+TUI penuh melaporkan `done` untuk sesi yang berhasil dan `error` untuk yang gagal. Melihat sesi di terminal yang sedang fokus
+menghapus hasilnya. Permintaan input dan pekerjaan yang sedang berlangsung diutamakan. Sesi yang terganggu tetap idle.
+
+## Diff
+
+Konfigurasikan cakupan dan presentasi diff awal:
+
+```json title="cli.json"
+{
+  "diffs": {
+    "source": "branch",
+    "wrap": "word",
+    "tree": true,
+    "single": false,
+    "view": "auto"
+  }
+}
+```
+
+<div class="docs-table-scroll" role="region" aria-label="Diff settings" tabIndex={0}>
+
+| Pengaturan     | Nilai                                       | Deskripsi                                                  |
+| -------------- | ------------------------------------------- | --------------------------------------------------------- |
+| `diffs.source` | `branch`, `committed`, `working`, atau `turn` | Menetapkan cakupan tinjauan awal.                       |
+| `diffs.wrap`   | `word` atau `none`                          | Membungkus baris panjang pada kata atau membiarkannya tanpa pembungkusan. |
+| `diffs.tree`   | boolean                                     | Menampilkan pohon berkas diff.                            |
+| `diffs.single` | boolean                                     | Menampilkan hanya patch berkas yang dipilih.              |
+| `diffs.view`   | `auto`, `split`, atau `unified`             | Menetapkan tata letak. `auto` memilih dari lebar yang tersedia. |
+
+</div>
+
+`branch` menampilkan perubahan cabang dan lokal **All**, `committed` menampilkan hanya commit cabang, dan `working` menampilkan perubahan staged,
+unstaged, dan untracked. `turn` menampilkan **Last turn**, berkas yang diubah sesi pada gilirannya yang terbaru; ini
+disegarkan saat sesi menyelesaikan suatu giliran dan kembali ke `branch` saat `/diff` tidak dibuka dari sesi.
+
+Di `/diff`, tekan `d` untuk mengubah cakupan atau pilih cabang pembanding dari **Base**. Pilihan di dalam tampilan ini bertahan sampai
+TUI keluar dan tidak mengubah `cli.json`.
+
+## Peringatan
+
+Aktifkan notifikasi sistem dan suara perhatian secara terpisah:
+
+```json title="cli.json"
+{
+  "attention": {
+    "notifications": true,
+    "sound": true,
+    "volume": 0.4,
+    "sound_pack": "opencode.default",
+    "sounds": {
+      "permission": "/home/me/sounds/permission.wav"
+    }
+  }
+}
+```
+
+<div class="docs-table-scroll" role="region" aria-label="Alert settings" tabIndex={0}>
+
+| Pengaturan               | Nilai                  | Deskripsi                                                                                                |
+| ------------------------ | ---------------------- | -------------------------------------------------------------------------------------------------------- |
+| `attention.notifications` | boolean               | Menampilkan notifikasi sistem, biasanya saat terminal tidak fokus.                                       |
+| `attention.sound`        | boolean                | Memutar suara perhatian.                                                                                 |
+| `attention.volume`       | number dari `0` ke `1` | Menetapkan volume suara.                                                                                 |
+| `attention.sound_pack`   | string                 | Memilih ID paket suara aktif.                                                                            |
+| `attention.sounds`       | objek                  | Menimpa berkas suara untuk `default`, `question`, `permission`, `error`, `done`, atau `subagent_done`.   |
+
+</div>
+
+Override yang tidak valid atau tidak dapat dibaca kembali ke suara bawaan untuk event tersebut.
+
+Beberapa rilis stabil menyertakan sorotan rilis, yang ditampilkan TUI sekali di layar beranda setelah pembaruan. Rilis
+tanpa sorotan, build pratinjau, dan build lokal default tidak menyertakan `/highlights`. Tetapkan `"highlights": false` untuk mematikan
+pembukaan otomatis; perintahnya masih berfungsi secara manual saat tersedia.
+
+```json title="cli.json"
+{
+  "highlights": false
+}
+```
+
+## Terminal
+
+Konfigurasikan integrasi terminal:
+
+```json title="cli.json"
+{
+  "terminal": {
+    "title": true,
+    "copy": "both"
+  }
+}
+```
+
+<div class="docs-table-scroll" role="region" aria-label="Terminal settings" tabIndex={0}>
+
+| Pengaturan       | Nilai                                 | Deskripsi                                                                                                            |
+| ---------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `terminal.title` | boolean                               | Memperbarui judul jendela terminal.                                                                                    |
+| `terminal.copy`  | `manual`, `select`, `primary`, `both` | Memilih ke mana pilihan mouse disalin. Defaultnya `manual` di Windows, `both` di Linux, dan `select` di tempat lain. |
+
+</div>
+
+`terminal.copy` menentukan ke mana pilihan mouse yang selesai disalin:
+
+<div class="docs-table-scroll" role="region" aria-label="Copy modes" tabIndex={0}>
+
+| `copy`    | Pilihan mouse yang selesai disalin ke             |
+| --------- | ------------------------------------------------- |
+| `manual`  | Tidak ke mana pun sampai Anda menekan `Ctrl+C` atau klik kanan |
+| `select`  | Clipboard                                         |
+| `primary` | Pilihan utama yang dipakai untuk tempel klik tengah |
+| `both`    | Clipboard dan pilihan utama                       |
+
+</div>
+
+Dalam mode `manual` dan `primary`, `Ctrl+C` dan klik kanan menyalin pilihan ke clipboard. Perintah salin seperti **Copy session ID** selalu memakai clipboard, dan tempel membaca clipboard.
+
+Melalui SSH atau di WSL, OpenCode menetapkan pilihan utama melalui terminal. Terminal yang mengabaikan jenis pilihan, seperti Windows Terminal, menaruh salinan `primary` di clipboard.
+
+## Mini
+
+Grup `mini` mengendalikan [`opencode mini`](/cli#mini), antarmuka interaktif minimal:
+
+```json title="cli.json"
+{
+  "mini": {
+    "thinking": "show",
+    "tools": "hide",
+    "shell_output": "hide",
+    "turn_summary": "show",
+    "footer": "show",
+    "splash": "show",
+    "work_spinner": "block-soft-slide",
+    "mono": false,
+    "replay": true,
+    "replay_limit": 200
+  }
+}
+```
+
+<div class="docs-table-scroll" role="region" aria-label="Mini settings" tabIndex={0}>
+
+| Pengaturan          | Nilai                          | Deskripsi                                                                          |
+| ------------------- | ------------------------------ | ---------------------------------------------------------------------------------- |
+| `mini.thinking`     | `show` atau `hide`             | Menampilkan atau menyembunyikan penalaran model.                                   |
+| `mini.tools`        | `show` atau `hide`             | Menampilkan atau menyembunyikan panggilan alat dan teks asisten yang mendahuluinya. |
+| `mini.shell_output` | `show` atau `hide`             | Menampilkan atau menyembunyikan output mentah alat shell.                          |
+| `mini.turn_summary` | `show` atau `hide`             | Menampilkan atau menyembunyikan ringkasan agen, model, dan durasi di scrollback.   |
+| `mini.footer`       | `show` atau `hide`             | Menampilkan atau menyembunyikan detail aktivitas, model, penggunaan, dan konteks yang persisten. |
+| `mini.splash`       | `show` atau `hide`             | Menampilkan atau menyembunyikan spanduk splash masuk dan keluar.                   |
+| `mini.work_spinner` | ID spinner                     | Memilih animasi kerja di footer.                                                   |
+| `mini.mono`         | boolean                        | Memakai output ASCII monokrom.                                                     |
+| `mini.replay`       | boolean                        | Memulihkan riwayat sesi saat melanjutkan dan saat ukuran terminal berubah.        |
+| `mini.replay_limit` | bilangan bulat positif        | Membatasi tinjauan ulang ke pesan terbaru. Batas defaultnya `200`.                 |
+
+</div>
+
+ID spinner yang tersedia adalah:
+
+```text
+block-soft-slide  block-soft-sweep  block-low-comet  block-low-duet
+block-shuttle     block-bridge      block-squeeze    small-toggle
+square-toggle     grow-shrink       quadrant-orbit   crosshatch
+density-wave      seed
+```
+
+Flag replay `mini` di baris perintah menimpa pengaturan ini untuk pemanggilan tersebut.
+
+## Pintasan tombol
+
+Timpa binding perintah dan timeout tombol leader:
+
+```json title="cli.json"
+{
+  "keybinds": {
+    "leader": "ctrl+x",
+    "app.exit": ["ctrl+c", "ctrl+d", "<leader>q"],
+    "prompt.paste": {
+      "key": "ctrl+v",
+      "event": "press",
+      "preventDefault": false,
+      "fallthrough": false
+    },
+    "help.show": false
+  },
+  "leader": {
+    "timeout": 2000
+  }
+}
+```
+
+<div class="docs-table-scroll" role="region" aria-label="Keybind settings" tabIndex={0}>
+
+| Pengaturan                | Nilai                                            | Deskripsi                                                            |
+| ------------------------- | ------------------------------------------------ | -------------------------------------------------------------------- |
+| `keybinds.leader`        | nilai binding                                    | Menetapkan tombol yang dirujuk oleh `<leader>` dalam binding lain.    |
+| `keybinds.<command>`     | nilai binding                                    | Menimpa binding untuk satu ID perintah.                              |
+| `keybinds.*.key`         | string tombol atau deskriptor                    | Memilih tombol untuk binding objek.                                  |
+| `keybinds.*.event`       | `press` atau `release`                           | Membatasi binding objek ke satu event tombol.                        |
+| `keybinds.*.preventDefault` | boolean                                       | Mengendalikan apakah perilaku tombol default terminal dicegah.       |
+| `keybinds.*.fallthrough` | boolean                                          | Membiarkan handler berprioritas lebih rendah menerima event yang sama. |
+| `leader.timeout`         | bilangan bulat positif                           | Menetapkan berapa milidetik menunggu setelah tombol leader.          |
+
+</div>
+
+Nilai binding dapat berupa string, array alternatif, atau objek. Gunakan `"none"` atau `false` untuk menonaktifkan binding.
+Lihat [Pintasan tombol](/cli/keybinds) untuk sintaks tombol yang diterima, setiap ID perintah, dan setiap binding default.
+
+## Plugin
+
+Muat plugin khusus terminal secara berurutan:
+
+```json title="cli.json"
+{
+  "plugins": [
+    "-opencode.notifications",
+    {
+      "package": "./plugins/status",
+      "options": {
+        "compact": true
+      }
+    }
+  ]
+}
+```
+
+<div class="docs-table-scroll" role="region" aria-label="Plugin settings" tabIndex={0}>
+
+| Pengaturan           | Nilai           | Deskripsi                                                     |
+| -------------------- | --------------- | --------------------------------------------------------------- |
+| `plugins`            | array           | Mendeklarasikan direktif pengaktifan berurutan dan plugin eksternal. |
+| `plugins[].package`  | string          | Menetapkan nama paket, jalur lokal, atau URL berkas.          |
+| `plugins[].options`  | objek           | Meneruskan opsi khusus plugin ke plugin tersebut.             |
+
+</div>
+
+Lihat [Plugin](/cli/plugins) untuk bentuk paket, penemuan lokal, wildcard, dan direktif penonaktifan.
+
+## Debug dan eksperimental
+
+Aktifkan diagnostik atau ikut serta dalam eksperimen yang saat ini tersedia:
+
+```json title="cli.json"
+{
+  "debug": {
+    "devtools": false,
+    "timing": false,
+    "turn_tokens": "verbose"
+  },
+  "experimental": {}
+}
+```
+
+<div class="docs-table-scroll" role="region" aria-label="Debug and experimental settings" tabIndex={0}>
+
+| Pengaturan          | Nilai                           | Deskripsi                                                                          |
+| ------------------- | ------------------------------- | ----------------------------------------------------------------------------------- |
+| `debug.devtools`    | boolean                         | Menampilkan bilah debug DevTools.                                                  |
+| `debug.timing`      | boolean                         | Menampilkan diagnostik waktu-ke-gambar-pertama di bilah debug.                     |
+| `debug.turn_tokens` | boolean atau `verbose`          | Menampilkan penggunaan token per giliran; `verbose` juga menyertakan input panggilan alat. |
+| `experimental`      | objek ID fitur ke boolean       | Mengaktifkan atau menonaktifkan eksperimen yang dapat berubah atau dihapus tanpa pemberitahuan. |
+
+</div>
+
+Hanya gunakan ID fitur yang saat ini tercantum di dialog **Experiments** TUI. ID yang tidak dikenal tidak berpengaruh.

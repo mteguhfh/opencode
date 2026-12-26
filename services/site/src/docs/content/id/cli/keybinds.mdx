@@ -1,0 +1,411 @@
+---
+title: "Pintasan tombol"
+description: "Sesuaikan pintasan tombol OpenCode CLI di cli.json, dan cari ID perintah serta ikatan default masing-masing."
+---
+
+Sesuaikan ikatan di `cli.json`:
+
+```json title="cli.json"
+{
+  "keybinds": {
+    "leader": "ctrl+space",
+    "command.palette.show": "ctrl+k",
+    "app.exit": ["ctrl+c", "ctrl+d"],
+    "app.debug": false
+  },
+  "leader": {
+    "timeout": 1500
+  }
+}
+```
+
+Gunakan string untuk satu tombol:
+
+```json
+{
+  "keybinds": {
+    "command.palette.show": "ctrl+k"
+  }
+}
+```
+
+Pisahkan alternatif dengan koma:
+
+```json
+{
+  "keybinds": {
+    "app.exit": "ctrl+c,ctrl+d"
+  }
+}
+```
+
+Nonaktifkan ikatan dengan `"none"` atau `false`:
+
+```json
+{
+  "keybinds": {
+    "app.debug": "none",
+    "help.show": false
+  }
+}
+```
+
+Gunakan objek untuk perilaku event:
+
+```json
+{
+  "keybinds": {
+    "prompt.paste": {
+      "key": "ctrl+v",
+      "preventDefault": false
+    }
+  }
+}
+```
+
+`leader` default ke `ctrl+x`. `<leader>` di ikatan lain merujuk tombol tersebut.
+
+```json
+{
+  "keybinds": {
+    "leader": "ctrl+space",
+    "model.list": "<leader>m"
+  },
+  "leader": {
+    "timeout": 2000
+  }
+}
+```
+
+ID perintah yang tidak dikenal diabaikan.
+
+## Aplikasi
+
+| ID                         | Default                   | Deskripsi                             |
+| -------------------------- | ------------------------- | ------------------------------------- |
+| `leader`                   | `ctrl+x`                  | Tombol leader untuk kombinasi pintasan tombol |
+| `app.exit`                 | `ctrl+c,ctrl+d,<leader>q` | Keluar dari aplikasi                  |
+| `app.debug`                | `none`                    | Alihkan panel debug                   |
+| `app.console`              | `none`                    | Alihkan konsol                        |
+| `app.scrap`                | `none`                    | Buka layar scrap                      |
+| `app.toggle.animations`    | `none`                    | Alihkan animasi                       |
+| `app.toggle.file_context`  | `none`                    | Alihkan konteks berkas                |
+| `app.toggle.diffwrap`      | `none`                    | Alihkan pembungkusan Diff             |
+| `app.toggle.paste_summary` | `none`                    | Alihkan ringkasan tempel              |
+| `command.palette.show`     | `ctrl+p,ctrl+shift+p,super+k` | Daftar perintah yang tersedia     |
+| `help.show`                | `none`                    | Buka dialog bantuan                   |
+| `docs.open`                | `none`                    | Buka dokumentasi                      |
+| `opencode.settings`        | `none`                    | Buka pengaturan                       |
+| `server.pair`              | `none`                    | Pasangkan perangkat                   |
+| `service.restart`          | `none`                    | Mulai ulang layanan                   |
+| `location.reload`          | `none`                    | Muat ulang konfigurasi                |
+
+## Mini
+
+Perintah `app.clear` hanya berfungsi di [`opencode mini`](/cli). Tekan `ctrl+l` untuk membersihkan layar yang terlihat dan menggambar prompt lagi. Terminal mempertahankan scrollback.
+
+```json title="cli.json"
+{
+  "keybinds": {
+    "app.clear": "ctrl+l"
+  }
+}
+```
+
+| ID          | Default  | Deskripsi         |
+| ----------- | -------- | ----------------- |
+| `app.clear` | `ctrl+l` | Bersihkan layar   |
+
+## Penampil Diff
+
+Tekan `d` (`diff.switch_source`) untuk memilih **All**, **Committed**, **Uncommitted**, atau **Last turn** (di dalam sesi), atau pilih **Base** untuk mengubah cabang pembanding. Pilihan diingat hingga TUI keluar. Tetapkan cakupan awal dengan [`diffs.source` di `cli.json`](/cli/config#diffs).
+
+Penggulungan, penomoran halaman, dan pintasan awal/akhir selalu mengendalikan Diff. Tidak ada peralihan fokus keyboard: klik berkas untuk membukanya, klik folder untuk memperluas atau melipatnya, dan gunakan roda mouse untuk menggulir pohon berkas.
+
+Gunakan `n` / `p` atau `alt+down` / `alt+up` (Option di macOS) untuk berpindah antarberkas. Di dalam penampil Diff, pintasan Alt menavigasi berkas, bukan tab sesi.
+
+Tekan `m` untuk menandai berkas sudah ditinjau dan melipat isi patch-nya. Di tampilan semua berkas, tekan `m` lagi untuk menghapus tanda dan membuka kembali patch. Tampilan satu berkas otomatis maju ke berkas berikutnya saat ditandai sudah ditinjau, tetapi tetap di berkas terakhir alih-alih kembali ke awal. Menghapus tanda berkas tidak pernah memajukan berkas.
+
+Klik kanan berkas di sidebar atau judul Diff-nya untuk **Mark complete** (atau **Mark incomplete**). Ini mengubah status ditinjau yang sama seperti `m`. Menyelesaikan berkas lain dari menunya tidak memilih berkas itu atau memajukan berkas yang sedang dibaca.
+
+Alternatif `diff.help` dengan Shift mendukung terminal yang melaporkan modifier Shift saat Anda menekan `?`.
+
+| ID                       | Default             | Deskripsi                                |
+| ------------------------ | ------------------- | ---------------------------------------- |
+| `diff.open`              | `none`              | Buka penampil Diff                       |
+| `diff.close`             | `escape,q`          | Tutup penampil Diff                      |
+| `diff.down`              | `j,down`            | Gerakkan penampil Diff ke bawah          |
+| `diff.up`                | `k,up`              | Gerakkan penampil Diff ke atas           |
+| `diff.page.down`         | `pagedown,ctrl+f`   | Halaman penampil Diff ke bawah           |
+| `diff.page.up`           | `pageup,ctrl+b`     | Halaman penampil Diff ke atas            |
+| `diff.half_page.down`    | `ctrl+d`            | Gulir penampil Diff ke bawah setengah halaman |
+| `diff.half_page.up`      | `ctrl+u`            | Gulir penampil Diff ke atas setengah halaman |
+| `diff.first`             | `gg,home`           | Pergi ke awal Diff                       |
+| `diff.last`              | `shift+g,end`       | Pergi ke akhir Diff                      |
+| `diff.next_hunk`         | `]`                 | Lompat ke hunk Diff berikutnya           |
+| `diff.previous_hunk`     | `[`                 | Lompat ke hunk Diff sebelumnya           |
+| `diff.next_file`         | `n,alt+down`        | Lompat ke berkas Diff berikutnya          |
+| `diff.previous_file`     | `p,alt+up`          | Lompat ke berkas Diff sebelumnya         |
+| `diff.toggle_file_tree`  | `b`                 | Alihkan pohon berkas penampil Diff       |
+| `diff.single_patch`      | `s`                 | Alihkan tampilan satu patch              |
+| `diff.switch_source`     | `d`                 | Pilih cakupan tinjauan Diff              |
+| `diff.toggle_view`       | `v`                 | Alihkan tampilan terpisah atau terpadu penampil Diff |
+| `diff.toggle_fullscreen` | `f`                 | Alihkan penampil Diff layar penuh        |
+| `diff.mark_reviewed`     | `m`                 | Alihkan status ditinjau berkas Diff yang dipilih |
+| `diff.help`              | `?,shift+?,shift+/` | Tampilkan lebih banyak pintasan penampil Diff |
+
+Entri konfigurasi `diff.toggle`, `diff.expand`, `diff.expand_all`, `diff.collapse`, dan `diff.switch_focus` yang sudah tidak dipakai masih diterima, tetapi tidak lagi mendaftarkan pintasan.
+
+## Tampilan dan navigasi
+
+| ID                         | Default         | Deskripsi                                |
+| -------------------------- | --------------- | ---------------------------------------- |
+| `prompt.editor`            | `<leader>e`     | Buka editor eksternal                    |
+| `theme.switch`             | `none`          | Daftar tema yang tersedia                |
+| `theme.switch_mode`        | `none`          | Beralih antara mode tema terang dan gelap |
+| `theme.mode.lock`          | `none`          | Kunci atau buka kunci mode tema          |
+| `session.sidebar.toggle`   | `<leader>b`     | Alihkan sidebar                          |
+| `pane.focus.left`          | `<leader>left`  | Fokus ke panel sesi                      |
+| `pane.focus.right`         | `<leader>right` | Fokus ke panel kanan                     |
+| `terminal.select`          | `<leader>down`  | Pilih terminal                           |
+| `terminal.toggle`          | `<leader>t`     | Alihkan panel terminal                   |
+| `terminal.close`           | `<leader>up`    | Tutup panel terminal                     |
+| `session.toggle.scrollbar` | `none`          | Alihkan scrollbar sesi                   |
+| `opencode.status`          | `<leader>s`     | Lihat status                             |
+| `opencode.debug`           | `none`          | Lihat info debug                         |
+
+## Sesi
+
+| ID                                    | Default                 | Deskripsi                                |
+| ------------------------------------- | ----------------------- | ---------------------------------------- |
+| `session.export`                      | `<leader>x`             | Ekspor sesi ke editor                    |
+| `session.copy`                        | `none`                  | Salin transkrip sesi                     |
+| `session.copy.id`                     | `none`                  | Salin ID sesi                            |
+| `session.move`                        | `none`                  | Pindahkan sesi                           |
+| `session.new`                         | `<leader>n`             | Buat sesi baru                           |
+| `session.list`                        | `<leader>l`             | Daftar semua sesi                        |
+| `open.menu`                           | `ctrl+o`                | Buka sesi dan proyek terbaru             |
+| `session.tab.next`                    | `ctrl+tab,alt+down`     | Beralih ke tab sesi terbuka berikutnya   |
+| `session.tab.previous`                | `ctrl+shift+tab,alt+up` | Beralih ke tab sesi terbuka sebelumnya   |
+| `session.tab.history.back`            | `none`                  | Kembali dalam riwayat tab sesi           |
+| `session.tab.history.forward`         | `ctrl+i`                | Maju dalam riwayat tab sesi              |
+| `session.tab.next_unread`             | `alt+shift+down`        | Beralih ke tab sesi belum dibaca berikutnya |
+| `session.tab.previous_unread`         | `alt+shift+up`          | Beralih ke tab sesi belum dibaca sebelumnya |
+| `session.tab.close`                   | `<leader>w`             | Tutup tab sesi saat ini                  |
+| `session.tab.reopen`                  | `ctrl+shift+t`          | Buka kembali tab sesi terakhir yang ditutup |
+| `session.timeline`                    | `<leader>g`             | Tampilkan linimasa sesi                  |
+| `session.find`                        | `<leader>f,super+f`     | Cari di sesi                             |
+| `session.fork`                        | `none`                  | Fork sesi dari pesan                     |
+| `session.rename`                      | `ctrl+r`                | Ganti nama sesi                          |
+| `session.delete`                      | `ctrl+d`                | Hapus sesi                               |
+| `session.interrupt`                   | `escape`                | Interupsi sesi saat ini                  |
+| `session.background`                  | `ctrl+b`                | Jalankan alat sesi yang memblokir di latar belakang |
+| `session.compact`                     | `<leader>c`             | Ringkas sesi                             |
+| `session.aside`                       | `none`                  | Ajukan pertanyaan sampingan              |
+| `session.cd`                          | `none`                  | Ubah direktori kerja                     |
+| `session.queued_prompts`              | `<leader>q`             | Kelola prompt dalam antrean              |
+| `queued_prompt.undo`                  | `ctrl+u`                | Batalkan prompt dalam antrean            |
+| `queued_prompt.delete`                | `ctrl+d`                | Hapus prompt dalam antrean               |
+| `session.toggle.exploration_grouping` | `none`                  | Alihkan pengelompokan panggilan alat terkait |
+| `session.verbosity.cycle`             | `none`                  | Siklus tingkat detail transkrip          |
+| `session.child.first`                 | `down`                  | Alihkan pemilih subagen                  |
+| `session.child.next`                  | `right`                 | Pergi ke sesi anak berikutnya            |
+| `session.child.previous`              | `left`                  | Pergi ke sesi anak sebelumnya            |
+| `session.parent`                      | `up`                    | Pergi ke sesi induk                      |
+| `session.pin.toggle`                  | `ctrl+f`                | Sematkan atau lepas sematan sesi di daftar sesi |
+| `session.quick_switch.1`              | `<leader>1`             | Beralih ke sesi di slot cepat 1          |
+| `session.quick_switch.2`              | `<leader>2`             | Beralih ke sesi di slot cepat 2          |
+| `session.quick_switch.3`              | `<leader>3`             | Beralih ke sesi di slot cepat 3          |
+| `session.quick_switch.4`              | `<leader>4`             | Beralih ke sesi di slot cepat 4          |
+| `session.quick_switch.5`              | `<leader>5`             | Beralih ke sesi di slot cepat 5          |
+| `session.quick_switch.6`              | `<leader>6`             | Beralih ke sesi di slot cepat 6          |
+| `session.quick_switch.7`              | `<leader>7`             | Beralih ke sesi di slot cepat 7          |
+| `session.quick_switch.8`              | `<leader>8`             | Beralih ke sesi di slot cepat 8          |
+| `session.quick_switch.9`              | `<leader>9`             | Beralih ke sesi di slot cepat 9          |
+| `session.tab.select.1`                | `<leader>1,ctrl+1`      | Beralih ke tab sesi 1                    |
+| `session.tab.select.2`                | `<leader>2,ctrl+2`      | Beralih ke tab sesi 2                    |
+| `session.tab.select.3`                | `<leader>3,ctrl+3`      | Beralih ke tab sesi 3                    |
+| `session.tab.select.4`                | `<leader>4,ctrl+4`      | Beralih ke tab sesi 4                    |
+| `session.tab.select.5`                | `<leader>5,ctrl+5`      | Beralih ke tab sesi 5                    |
+| `session.tab.select.6`                | `<leader>6,ctrl+6`      | Beralih ke tab sesi 6                    |
+| `session.tab.select.7`                | `<leader>7,ctrl+7`      | Beralih ke tab sesi 7                    |
+| `session.tab.select.8`                | `<leader>8,ctrl+8`      | Beralih ke tab sesi 8                    |
+| `session.tab.select.9`                | `<leader>9,ctrl+9`      | Beralih ke tab sesi 9                    |
+| `session.tab.select.10`               | `<leader>0,ctrl+0`      | Beralih ke tab sesi 10                   |
+
+## Model dan agen
+
+| ID                             | Default     | Deskripsi                            |
+| ------------------------------ | ----------- | ------------------------------------ |
+| `stash.delete`                 | `ctrl+d`    | Hapus entri stash                    |
+| `model.dialog.provider`        | `ctrl+a`    | Buka daftar penyedia dari dialog model |
+| `model.dialog.favorite`        | `ctrl+f`    | Alihkan status favorit model         |
+| `model.list`                   | `<leader>m` | Daftar model yang tersedia           |
+| `model.cycle_recent`           | `f2`        | Model yang terakhir dipakai berikutnya |
+| `model.cycle_recent_reverse`   | `shift+f2`  | Model yang terakhir dipakai sebelumnya |
+| `model.cycle_favorite`         | `none`      | Model favorit berikutnya             |
+| `model.cycle_favorite_reverse` | `none`      | Model favorit sebelumnya             |
+| `mcp.list`                     | `none`      | Daftar server MCP                    |
+| `usage.show`                   | `none`      | Lihat batas penggunaan               |
+| `provider.connect`             | `none`      | Hubungkan integrasi                  |
+| `agent.list`                   | `<leader>a` | Daftar agen                          |
+| `agent.cycle`                  | `shift+tab` | Agen berikutnya                      |
+| `agent.cycle.reverse`          | `none`      | Agen sebelumnya                      |
+| `variant.cycle`                | `ctrl+t`    | Siklus varian model                  |
+| `variant.list`                 | `none`      | Daftar varian model                  |
+
+## Navigasi sesi
+
+| ID                              | Default                | Deskripsi                         |
+| ------------------------------- | ---------------------- | --------------------------------- |
+| `session.page.up`               | `pageup,ctrl+alt+b`    | Gulir pesan ke atas satu halaman  |
+| `session.page.down`             | `pagedown,ctrl+alt+f`  | Gulir pesan ke bawah satu halaman |
+| `session.line.up`               | `ctrl+alt+y`           | Gulir pesan ke atas satu baris    |
+| `session.line.down`             | `ctrl+alt+e`           | Gulir pesan ke bawah satu baris   |
+| `session.half.page.up`          | `ctrl+alt+u`           | Gulir pesan ke atas setengah halaman |
+| `session.half.page.down`        | `ctrl+alt+d`           | Gulir pesan ke bawah setengah halaman |
+| `session.first`                 | `ctrl+g,home,alt+home` | Navigasi ke pesan pertama         |
+| `session.last`                  | `ctrl+alt+g,end`       | Navigasi ke pesan terakhir        |
+| `session.message.next`          | `none`                 | Navigasi ke pesan berikutnya      |
+| `session.message.previous`      | `none`                 | Navigasi ke pesan sebelumnya      |
+| `session.message.user.next`     | `super+alt+]`          | Navigasi ke pesan pengguna berikutnya |
+| `session.message.user.previous` | `super+alt+[`          | Navigasi ke pesan pengguna sebelumnya |
+| `session.messages_last_user`    | `alt+end`              | Navigasi ke pesan pengguna terakhir |
+| `messages.copy`                 | `<leader>y`            | Salin pesan                       |
+| `session.undo`                  | `<leader>u`            | Batalkan pesan                    |
+| `session.redo`                  | `<leader>r`            | Ulangi pesan                      |
+| `session.toggle.thinking`       | `none`                 | Alihkan visibilitas blok pemikiran |
+
+## Perintah prompt
+
+| ID                            | Default          | Deskripsi              |
+| ----------------------------- | ---------------- | ---------------------- |
+| `prompt.submit`               | `none`           | Kirim prompt           |
+| `prompt.queue`                | `<leader>return` | Antrekan prompt        |
+| `prompt.editor_context.clear` | `none`           | Bersihkan konteks editor |
+| `prompt.images.view`          | `<leader>i`      | Lihat lampiran gambar  |
+| `prompt.skills`               | `none`           | Buka pemilih keahlian  |
+| `prompt.stash`                | `none`           | Simpan prompt ke stash |
+| `prompt.stash.pop`            | `none`           | Keluarkan prompt dari stash |
+| `prompt.stash.list`           | `none`           | Daftar prompt di stash |
+
+## Pengeditan input
+
+| ID                              | Default                                                                       | Deskripsi                               |
+| ------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------- |
+| `prompt.clear`                  | `ctrl+c`                                                                      | Bersihkan field input                   |
+| `prompt.paste`                  | `{"key":"ctrl+v","preventDefault":false}` (`ctrl+v`; `preventDefault: false`) | Tempel dari papan klip                  |
+| `input.submit`                  | `return`                                                                      | Kirim input                             |
+| `input.newline`                 | `shift+return,ctrl+return,alt+return,ctrl+j`                                  | Sisipkan baris baru di input            |
+| `input.move.left`               | `left,ctrl+b`                                                                 | Pindahkan kursor ke kiri di input       |
+| `input.move.right`              | `right,ctrl+f`                                                                | Pindahkan kursor ke kanan di input      |
+| `input.move.up`                 | `up`                                                                          | Pindahkan kursor ke atas di input       |
+| `input.move.down`               | `down`                                                                        | Pindahkan kursor ke bawah di input      |
+| `input.select.left`             | `shift+left`                                                                  | Pilih ke kiri di input                  |
+| `input.select.right`            | `shift+right`                                                                 | Pilih ke kanan di input                 |
+| `input.select.up`               | `shift+up`                                                                    | Pilih ke atas di input                  |
+| `input.select.down`             | `shift+down`                                                                  | Pilih ke bawah di input                 |
+| `input.line.home`               | `ctrl+a`                                                                      | Pindah ke awal baris di input           |
+| `input.line.end`                | `ctrl+e`                                                                      | Pindah ke akhir baris di input          |
+| `input.select.line.home`        | `ctrl+shift+a`                                                                | Pilih hingga awal baris di input        |
+| `input.select.line.end`         | `ctrl+shift+e`                                                                | Pilih hingga akhir baris di input       |
+| `input.visual.line.home`        | `alt+a`                                                                       | Pindah ke awal baris visual di input    |
+| `input.visual.line.end`         | `alt+e`                                                                       | Pindah ke akhir baris visual di input   |
+| `input.select.visual.line.home` | `alt+shift+a`                                                                 | Pilih hingga awal baris visual di input |
+| `input.select.visual.line.end`  | `alt+shift+e`                                                                 | Pilih hingga akhir baris visual di input |
+| `input.buffer.home`             | `none`                                                                        | Pindah ke awal buffer di input          |
+| `input.buffer.end`              | `none`                                                                        | Pindah ke akhir buffer di input         |
+| `input.select.buffer.home`      | `shift+home`                                                                  | Pilih hingga awal buffer di input       |
+| `input.select.buffer.end`       | `shift+end`                                                                   | Pilih hingga akhir buffer di input      |
+| `input.delete.line`             | `ctrl+shift+d`                                                                | Hapus baris di input                    |
+| `input.delete.to.line.end`      | `ctrl+k`                                                                      | Hapus hingga akhir baris di input       |
+| `input.delete.to.line.start`    | `ctrl+u`                                                                      | Hapus hingga awal baris di input        |
+| `input.backspace`               | `backspace,shift+backspace`                                                   | Backspace di input                      |
+| `input.delete`                  | `ctrl+d,delete,shift+delete`                                                  | Hapus karakter di input                 |
+| `input.undo`                    | `ctrl+-,super+z`                                                              | Batalkan di input                       |
+| `input.redo`                    | `ctrl+.,super+shift+z`                                                        | Ulangi di input                         |
+| `input.word.forward`            | `alt+f,alt+right,ctrl+right`                                                  | Pindah satu kata ke depan di input      |
+| `input.word.backward`           | `alt+b,alt+left,ctrl+left`                                                    | Pindah satu kata ke belakang di input   |
+| `input.select.word.forward`     | `alt+shift+f,alt+shift+right`                                                 | Pilih satu kata ke depan di input       |
+| `input.select.word.backward`    | `alt+shift+b,alt+shift+left`                                                  | Pilih satu kata ke belakang di input    |
+| `input.delete.word.forward`     | `alt+d,alt+delete,ctrl+delete`                                                | Hapus satu kata ke depan di input       |
+| `input.delete.word.backward`    | `ctrl+w,ctrl+backspace,alt+backspace`                                         | Hapus satu kata ke belakang di input    |
+| `input.select.all`              | `super+a`                                                                     | Pilih semua di input                    |
+| `prompt.history.previous`       | `up`                                                                          | Item riwayat sebelumnya                 |
+| `prompt.history.next`           | `down`                                                                        | Item riwayat berikutnya                 |
+
+## Kolom input
+
+| ID                            | Default  | Deskripsi            |
+| ----------------------------- | -------- | -------------------- |
+| `composer.subagent.up`        | `up`     | Subagen sebelumnya   |
+| `composer.subagent.down`      | `down`   | Subagen berikutnya   |
+| `composer.subagent.select`    | `return` | Navigasi ke subagen  |
+| `composer.subagent.interrupt` | `ctrl+d` | Interupsi subagen    |
+| `composer.shell.up`           | `up`     | Shell sebelumnya     |
+| `composer.shell.down`         | `down`   | Shell berikutnya     |
+| `composer.shell.select`       | `return` | Lihat output shell   |
+| `composer.shell.kill`         | `ctrl+d` | Hentikan perintah shell |
+| `composer.terminal.up`        | `up,k`   | Terminal sebelumnya  |
+| `composer.terminal.down`      | `down,j` | Terminal berikutnya  |
+| `composer.terminal.select`    | `return` | Pilih terminal       |
+
+Pilih perintah yang sedang berjalan di tab **Shell** lalu tekan **Enter**, atau klik perintah itu, untuk melihat stdout dan stderr yang tertangkap.
+Gunakan **↑/↓**, **Page Up/Down**, atau **Home** untuk menggulir, **End** untuk mengikuti output baru, dan **Esc** untuk kembali tanpa menghentikan perintah.
+Penampil menampilkan output terbaru dan tetap terbuka setelah keluar; output yang dialihkan ke berkas tidak disertakan.
+
+## Dialog dan pelengkapan otomatis
+
+| ID                             | Default       | Deskripsi                           |
+| ------------------------------ | ------------- | ----------------------------------- |
+| `dialog.select.prev`           | `up,ctrl+p`   | Pindah ke item dialog sebelumnya    |
+| `dialog.select.next`           | `down,ctrl+n` | Pindah ke item dialog berikutnya    |
+| `dialog.select.page_up`        | `pageup`      | Pindah ke atas satu halaman di dialog |
+| `dialog.select.page_down`      | `pagedown`    | Pindah ke bawah satu halaman di dialog |
+| `dialog.select.home`           | `home`        | Pindah ke item dialog pertama       |
+| `dialog.select.end`            | `end`         | Pindah ke item dialog terakhir      |
+| `dialog.select.submit`         | `return`      | Kirim item dialog yang dipilih      |
+| `dialog.prompt.submit`         | `return`      | Kirim prompt dialog                 |
+| `dialog.integration.rename`    | `ctrl+r`      | Ganti nama akun integrasi           |
+| `dialog.integration.delete`    | `ctrl+d`      | Hapus akun integrasi                |
+| `dialog.integration.copy`      | `tab`         | Salin tautan otorisasi              |
+| `dialog.worktree.generate`     | `tab`         | Buat nama worktree                  |
+| `dialog.move_session.new`      | `ctrl+a`      | Worktree baru                       |
+| `dialog.move_session.move`     | `ctrl+m`      | Pindahkan sesi ke worktree          |
+| `dialog.move_session.delete`   | `ctrl+d`      | Hapus worktree                      |
+| `dialog.move_session.refresh`  | `ctrl+r`      | Segarkan worktree                   |
+| `prompt.autocomplete.prev`     | `up,ctrl+p`   | Pindah ke item pelengkapan otomatis sebelumnya |
+| `prompt.autocomplete.next`     | `down,ctrl+n` | Pindah ke item pelengkapan otomatis berikutnya |
+| `prompt.autocomplete.hide`     | `escape`      | Sembunyikan pelengkapan otomatis    |
+| `prompt.autocomplete.select`   | `return`      | Pilih item pelengkapan otomatis     |
+| `prompt.autocomplete.complete` | `tab`         | Lengkapi item pelengkapan otomatis  |
+| `permission.prompt.fullscreen` | `ctrl+f`      | Alihkan prompt izin layar penuh     |
+| `plugins.toggle`               | `return`      | Alihkan plugin                      |
+| `dialog.mcp.toggle`            | `space`       | Alihkan server MCP                  |
+| `dialog.plugins.error`         | `space`       | Lihat error plugin                  |
+| `dialog.plugins.update`        | `ctrl+u`      | Perbarui plugin dari dialog plugin  |
+| `dialog.plugins.check`         | `ctrl+r`      | Periksa pembaruan plugin            |
+
+## Terminal dan plugin
+
+| ID                      | Default  | Deskripsi                   |
+| ----------------------- | -------- | --------------------------- |
+| `terminal.suspend`      | `ctrl+z` | Tangguhkan terminal         |
+| `terminal.title.toggle` | `none`   | Alihkan judul terminal      |
+| `plugins.list`          | `none`   | Buka dialog pengelola plugin |
+
+## Which-Key
+
+| ID                         | Default                     | Deskripsi                        |
+| -------------------------- | --------------------------- | -------------------------------- |
+| `which-key.toggle`         | `ctrl+alt+k`                | Alihkan panel which-key          |
+| `which-key.layout.toggle`  | `ctrl+alt+shift+k`          | Beralih tata letak which-key     |
+| `which-key.pending.toggle` | `ctrl+alt+shift+p`          | Alihkan pratinjau tertunda which-key |
+| `which-key.group.previous` | `ctrl+alt+left,ctrl+alt+[`  | Grup which-key sebelumnya        |
+| `which-key.group.next`     | `ctrl+alt+right,ctrl+alt+]` | Grup which-key berikutnya        |
+| `which-key.scroll.up`      | `ctrl+alt+up,ctrl+alt+p`    | Gulir which-key ke atas          |
+| `which-key.scroll.down`    | `ctrl+alt+down,ctrl+alt+n`  | Gulir which-key ke bawah         |
+| `which-key.page.up`        | `ctrl+alt+pageup`           | Halaman which-key ke atas        |
+| `which-key.page.down`      | `ctrl+alt+pagedown`         | Halaman which-key ke bawah       |
+| `which-key.home`           | `ctrl+alt+home`             | Lompat ke ikatan which-key pertama |
+| `which-key.end`            | `ctrl+alt+end`              | Lompat ke ikatan which-key terakhir |

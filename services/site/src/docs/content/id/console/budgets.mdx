@@ -1,0 +1,88 @@
+---
+title: "Anggaran"
+description: "Batasi pengeluaran bulanan untuk ruang kerja, anggotanya, dan akun layanannya."
+---
+
+Pemilik dan admin menetapkan anggaran bulanan ruang kerja di **Billing**. Gunakan **Rules** untuk menetapkan batas
+pengeluaran bagi orang, grup, dan akun layanan.
+
+## Tingkat anggaran
+
+| Cakupan              | Apa yang dicakup batas                               |
+| -------------------- | ---------------------------------------------------- |
+| Seluruh ruang kerja  | Gabungan pengeluaran semua anggota dan akun layanan  |
+| Semua anggota        | Setiap anggota, atau satu jatah bersama untuk semua anggota |
+| Grup                 | Anggota dari grup yang dipilih                       |
+| Anggota terpilih     | Hanya orang yang Anda pilih                          |
+| Semua akun layanan   | Setiap akun layanan, atau satu jatah bersama         |
+| Akun terpilih        | Semua kunci milik akun layanan yang dipilih          |
+
+Permintaan harus masuk di bawah setiap anggaran yang berlaku.
+
+## Anggaran ruang kerja
+
+Anggaran ruang kerja memblokir permintaan bagi semua orang setelah ruang kerja mencapainya.
+
+1. Buka **Billing** dan klik **Add spend limit**.
+2. Masukkan batas bulanan dalam USD dan klik **Save**.
+
+## Anggaran anggota
+
+Di **Rules**, klik **Add rule**, pilih **Spend limit**, dan klik **Continue**. Pilih siapa yang dicakup batas
+dan apakah setiap orang mendapat jatah terpisah atau semua berbagi satu jatah.
+
+Untuk menetapkan batas bagi satu orang, mulai dari halaman anggota orang tersebut.
+
+1. Buka **Team › Members** dan pilih anggota.
+2. Klik **Add rule**, pilih **Spend limit**, dan klik **Continue**.
+3. Masukkan jumlahnya dan klik **Create rule**.
+
+Halaman anggota mencantumkan aturan yang berlaku bagi anggota tersebut.
+
+## Anggaran akun layanan
+
+Di **Rules**, klik **Add rule** dan pilih **Spend limit**. Pilih semua akun layanan atau akun tertentu,
+lalu tetapkan jatah bulanan individual atau bersama. Batas ini mencakup setiap kunci milik akun tersebut.
+
+## Jumlah dan pengaturan ulang
+
+- Jumlah dalam dolar AS dengan hingga dua angka desimal.
+- Anggaran diatur ulang pada tanggal 1 setiap bulan pukul 00:00 UTC.
+- Anggaran `$0` memblokir semua pengeluaran yang dihitung ke anggaran.
+- Menambah atau mengubah anggaran menyertakan pengeluaran yang sudah tercatat bulan itu; jatah tidak diatur ulang.
+
+## Yang dihitung
+
+Secara default, anggaran mencakup **All spend**. Anda dapat mempersempitnya ke model terpilih; saat itu hanya model
+tersebut yang dihitung, dengan satu jatah untuk kumpulan itu atau jatah terpisah untuk setiap model.
+
+| Pengeluaran                                                         | Dihitung ke anggaran         |
+| ------------------------------------------------------------------- | ---------------------------- |
+| Model Console berbayar                                              | Ya                           |
+| Model pada [penyedia Anda sendiri](/console/providers) dengan harga yang ditetapkan | Ya, dengan harga yang dikonfigurasi |
+| [Pencarian web](/console/websearch)                                 | Ya, untuk anggaran semua pengeluaran |
+| Model gratis                                                        | Tidak                        |
+| Penggunaan [Go](/console/go) dalam paket                            | Tidak                        |
+| Penggunaan ekstra Go yang dibayar dari kredit                       | Ya                           |
+
+## Saat anggaran tercapai
+
+Permintaan baru gagal dengan HTTP `429` sampai anggaran diatur ulang atau pemilik atau admin menaikkannya. Respons
+mengidentifikasi kegagalan anggaran kebijakan tetapi tidak menyebut anggarannya. Buka permintaan di **Logs › Requests**
+untuk melihat kebijakan yang memblokirnya.
+
+```text
+Upstream request failed: Policy budget exceeded
+```
+
+Anggaran diperiksa saat permintaan dimulai. Permintaan yang sudah berjalan selesai, jadi pengeluaran dapat berakhir
+sedikit di atas batas.
+
+## Lacak pengeluaran
+
+Buka **Usage › My usage** untuk memeriksa pengeluaran dan batas Anda. Jika bilah samping menampilkan **Usage**
+tanpa submenu, buka langsung.
+
+Pemilik dan admin dapat memilih anggota di **Team › Members** atau akun layanan di **API › Service accounts**
+lalu klik **Export usage** untuk mengunduh CSV. Untuk total harian seluruh ruang kerja, gunakan
+[API ekspor penggunaan](/console/api/usage-export).

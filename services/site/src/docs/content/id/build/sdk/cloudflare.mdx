@@ -1,0 +1,104 @@
+---
+title: "Cloudflare"
+description: "Jalankan OpenCode di dalam Cloudflare Durable Object dengan @opencode/sdk/workerd, didukung oleh penyimpanan SQLite objek tersebut."
+---
+
+Gunakan `@opencode/sdk/workerd` di dalam Cloudflare Durable Object. Profil ini memakai penyimpanan SQLite objek,
+menyimpan peristiwa durable untuk pemulihan eviction, dan mengganti layanan filesystem serta proses lokal yang tidak tersedia.
+
+```sh
+bun add @opencode/sdk
+```
+
+Pegang satu host selama masa hidup instans Durable Object alih-alih membuatnya untuk setiap permintaan.
+
+```ts
+import { OpenCodeWorkerd } from "@opencode/sdk/workerd"
+import myPlugin from "./my-plugin"
+
+export class OpenCodeDO {
+  private readonly opencode: Promise<OpenCodeWorkerd.Interface>
+
+  constructor(state: DurableObjectState) {
+    this.opencode = state.blockConcurrencyWhile(() =>
+      OpenCodeWorkerd.create({
+        storage: state.storage,
+        config: { default_agent: "build" },
+        plugins: [myPlugin],
+      }),
+    )
+  }
+
+  async fetch() {
+    const opencode = await this.opencode
+    return Response.json(await opencode.server.info())
+  }
+}
+```
+
+`blockConcurrencyWhile` menahan setiap peristiwa Durable Object hingga host siap dan mengatur ulang objek bila
+inisialisasi gagal. Promise yang disimpan memberi penangan permintaan akses langsung ke host yang sama setelah mulai.
+
+```ts
+constructor(state: DurableObjectState) {
+  this.opencode = state.blockConcurrencyWhile(() =>
+    OpenCodeWorkerd.create({ storage: state.storage }),
+  )
+}
+```
+
+Wrangler memilih implementasi OpenCode yang aman untuk Workerd melalui kondisi paket `workerd`. Cloudflare dapat mengeluarkan
+Durable Object tanpa menjalankan pembersihan, jadi kebenaran tidak bergantung pada pemanggilan `close()`.
+
+```jsonc title="wrangler.jsonc"
+{
+  "compatibility_flags": ["nodejs_compat"]
+}
+```
+
+## Merutekan permintaan keluar
+
+Teruskan `fetch` untuk merutekan permintaan HTTP keluar OpenCode (konfigurasi OpenCode Console, permintaan model, web fetch dan
+pencarian, konfigurasi well-known, dan server MCP jarak jauh) melalui handler khusus seperti Service Binding. Kode agen di
+Code Mode tetap memakai `globalThis.fetch`.
+
+```ts
+OpenCodeWorkerd.create({
+  storage: state.storage,
+  fetch: (input, init) => {
+    const request = new Request(input, init)
+    return new URL(request.url).hostname === "console.example.com" ? env.CONSOLE.fetch(request) : fetch(request)
+  },
+})
+```
+
+## Menyesuaikan
+
+Sesuaikan instans OpenCode Anda dengan mendaftarkan plugin yang dibundel dengan
+Worker Anda. Teruskan plugin ke `OpenCodeWorkerd.create()` untuk menyesuaikan agen, model,
+alat, dan perilaku lain:
+
+```ts
+import { Plugin } from "@opencode/plugin"
+import { OpenCodeWorkerd } from "@opencode/sdk/workerd"
+
+const plugin = Plugin.define({
+  id: "customize-agent",
+  async setup(ctx) {
+    await ctx.agent.transform((agents) => {
+      agents.update("build", (agent) => {
+        agent.description = "Builds features and fixes bugs for our team"
+      })
+    })
+  },
+})
+
+await OpenCodeWorkerd.create({
+  storage: state.storage,
+  config: { default_agent: "build" },
+  plugins: [plugin],
+})
+```
+
+Lihat [dokumentasi plugin lengkap](/build/plugins/server) untuk hook plugin,
+transformasi, alat, dan konteks plugin lengkap.

@@ -1,0 +1,255 @@
+---
+title: "Responses WebSocket"
+description: "Jalankan giliran OpenAI Responses melalui satu WebSocket di OpenCode Models atau Go, lanjutkan dengan previous_response_id, dan hentikan respons yang sedang berjalan."
+---
+
+Responses WebSocket menjaga satu koneksi tetap terbuka untuk percakapan alih-alih mengirim permintaan HTTP baru pada setiap giliran.
+Setiap giliran adalah permintaan Responses biasa, sehingga perutean model, terjemahan protokol, penagihan, dan penggunaan bekerja seperti di
+endpoint [OpenAI Responses](/console/api/inference#openai-responses). Konteks percakapan tidak disimpan
+setelah koneksi ditutup.
+
+Gunakan dengan model berbayar dari [OpenCode Models](/console/models) atau langganan [Go](/console/go) dari klien
+Anda sendiri. Model obrolan Gratis hanya tersedia di dalam OpenCode.
+
+## Endpoint
+
+| Model           | URL                                                  |
+| --------------- | ---------------------------------------------------- |
+| OpenCode Models | `wss://opencode.ai/inference/openai/v1/responses`    |
+| Go              | `wss://opencode.ai/inference/go/openai/v1/responses` |
+
+Kedua endpoint menerima frame dan header yang sama. Gunakan model Go pada URL Go. Lihat [Endpoint Go](/console/go#endpoints)
+untuk ID model Go.
+
+Frame penuh menghilangkan `previous_response_id` atau menetapkannya ke `null`, dan memulai konteks baru. Frame pertama pada koneksi
+harus berupa frame penuh, dan frame penuh memerlukan `model`. Delta menyertakan `previous_response_id` dan melanjutkan respons terakhir yang selesai
+pada koneksi. Keduanya adalah frame `response.create`.
+
+## Autentikasi
+
+Kirim [kunci API pribadi](/console/api#personal-api-keys) atau [kunci akun layanan](/console/api#service-accounts) sebagai
+token bearer, ditambah ID sesi yang stabil untuk percakapan.
+
+```text
+Authorization: Bearer oc_sk_...
+x-opencode-session: conversation-1
+```
+
+Gateway memakai ID sesi untuk menjaga afinitas perutean dan cache prompt tetap stabil bagi percakapan. ID sesi bukan
+konteks percakapan. Koneksi baru dimulai tanpa titik pemeriksaan, bahkan saat Anda memakai ulang ID sesi. Untuk mempertahankan
+percakapan, sambungkan kembali dan kirim frame penuh yang menyertakan input sebelumnya.
+
+Handshake memeriksa bahwa kedua header ada. Kunci yang hilang mengembalikan HTTP `401`, sesi yang hilang mengembalikan
+`400`, dan kapasitas yang tidak cukup mengembalikan `503`. Kunci yang ada tetapi tidak valid lolos handshake, lalu giliran pertamanya
+mengembalikan event `error` dengan status `401` dan menutup koneksi.
+
+## Hubungkan dan kirim giliran
+
+Instal `ws`, simpan contoh sebagai `example.mjs`, dan jalankan dengan kunci API Anda. Ini contoh sekali jalan yang mengirim
+satu giliran dan menutup soket saat giliran itu berakhir.
+
+```bash
+npm install ws
+```
+
+```js
+import WebSocket from "ws"
+
+const apiKey = process.env.OPENCODE_API_KEY
+if (!apiKey) throw new Error("Set OPENCODE_API_KEY before running this example.")
+
+const socket = new WebSocket("wss://opencode.ai/inference/openai/v1/responses", {
+  headers: {
+    Authorization: `Bearer ${apiKey}`,
+    "x-opencode-session": "conversation-1",
+  },
+})
+
+socket.on("open", () => {
+  socket.send(
+    JSON.stringify({
+      type: "response.create",
+      model: "gpt-6.1-sol",
+      instructions: "Answer in one sentence.",
+      input: "Say hi",
+    }),
+  )
+})
+
+socket.on("message", (data) => {
+  const event = JSON.parse(data.toString())
+
+  if (event.type === "keepalive") return
+  if (event.type === "response.output_text.delta") process.stdout.write(event.delta)
+  if (event.type === "response.completed") {
+    console.log()
+    console.log(event.response.id)
+    socket.close()
+  }
+  if (event.type === "response.incomplete") {
+    console.error(event.response.incomplete_details?.reason)
+    socket.close()
+  }
+  if (event.type === "error" || event.type === "response.failed") {
+    console.error(event)
+    socket.close()
+  }
+})
+
+socket.on("error", (error) => console.error(error))
+```
+
+```bash
+OPENCODE_API_KEY=oc_sk_... node example.mjs
+```
+
+Untuk melanjutkan pada koneksi yang sama, gunakan bagian berikutnya.
+
+<Callout>
+  `WebSocket` browser tidak dapat menetapkan `Authorization` atau `x-opencode-session`. Gunakan Node dengan `ws`, Bun, atau klien lain
+  yang dapat menetapkan header handshake.
+</Callout>
+
+Giliran model adalah frame `response.create`. Sertakan field permintaan Responses di samping `type`, seperti `model`,
+`input`, `instructions`, dan `tools`. `response.interrupt` adalah satu-satunya jenis frame lainnya.
+
+Setiap pesan Responses adalah satu event JSON dari stream. `response.created` membawa ID respons,
+`response.output_text.delta` membawa teks, dan `response.completed` membawa respons akhir dengan penggunaan dan biaya. Giliran
+berakhir dengan event terminal, dan `[DONE]` tidak dikirim.
+
+Soket selalu melakukan streaming dan tidak menyimpan percakapan, sehingga `stream`, `store`, `background`, dan
+`stream_options` tidak mengubah perilakunya.
+
+`usage` pada `response.completed` memiliki field biaya yang sama dengan respons HTTP. Lihat
+[Biaya](/console/api/inference#cost).
+
+## Lanjutkan percakapan
+
+Kirim delta setelah respons sebelumnya selesai. Inputnya ditambahkan ke titik pemeriksaan koneksi, yang menyimpan
+input sebelumnya dan output respons yang selesai. Di dalam handler `response.completed` pada contoh di atas,
+hapus `socket.close()` dan kirim giliran berikutnya dengan ID yang baru Anda terima.
+
+```js
+const responseID = event.response.id
+
+socket.send(
+  JSON.stringify({
+    type: "response.create",
+    previous_response_id: responseID,
+    input: "And in one word?",
+  }),
+)
+```
+
+`previous_response_id` harus menunjuk respons terakhir yang selesai pada koneksi ini. ID-nya adalah `response.id` dari
+`response.created` atau `response.completed`, seperti `resp_ws_...`.
+
+- Frame penuh tanpa `previous_response_id` memulai konteks baru. Titik pemeriksaan sebelumnya tetap tersedia jika
+  giliran penuh gagal.
+- Delta tidak dapat mengubah model. Delta mengembalikan `previous_response_not_found` dengan `param` bernilai `model` dan membiarkan
+  koneksi tetap terbuka.
+- Field lain diwarisi dari titik pemeriksaan. `client_metadata` berlaku per giliran dan tidak pernah diwarisi. Kirim hanya yang
+  berubah. Objek bersarang seperti `text` atau `reasoning` mengganti seluruh objek, jadi kirim objek lengkap. Untuk menghapus
+  alat, kirim `"tools": []`.
+- ID kedaluwarsa, ID dari koneksi lain, atau ID dari respons berbeda mengembalikan `previous_response_not_found`
+  dan membiarkan koneksi terbuka. Kirim frame penuh untuk memulai ulang.
+- Soket baru tidak pernah menerima `previous_response_id`. Mulai dengan frame penuh.
+- Hanya respons yang selesai yang menjadi titik pemeriksaan berikutnya. Giliran yang gagal dan diinterupsi membiarkan titik pemeriksaan sebelumnya
+  tetap berlaku.
+
+## Hentikan respons
+
+Kirim frame `response.interrupt` saat respons sedang berjalan. Gunakan `response.id` dari `response.created`.
+
+```json
+{
+  "type": "response.interrupt",
+  "response_id": "resp_ws_..."
+}
+```
+
+Interupsi pertama untuk respons yang telah memancarkan `response.created` dan belum mencapai event terminal mendapat
+`response.interrupt.accepted`, lalu `response.incomplete` dengan `incomplete_details.reason` bernilai `interrupted`.
+Interupsi berulang dan interupsi setelah event terminal hanya mendapat `response.interrupt.accepted`. Sebelum
+`response.created`, event accepted dapat membawa `"response_id": null`.
+
+Interupsi menghentikan pengiriman dan menyelesaikan giliran, tetapi tidak menjanjikan pembatalan langsung di hulu.
+
+Jika `response_id` dihilangkan, frame menargetkan respons yang sedang berjalan. Saat ada giliran yang berjalan, `response_id` yang berbeda
+mengembalikan `previous_response_not_found` dan menjaga koneksi tetap terbuka. Saat tidak ada giliran yang berjalan, frame
+diterima tanpa memulai giliran.
+
+## Jaga koneksi tetap hidup
+
+Server mengirim `{"type":"keepalive"}` setelah 25 detik tanpa event lain selama satu giliran. Abaikan pesan ini. Pesan tidak memiliki
+`sequence_number` dan tidak mengubah respons atau penggunaannya.
+
+Tunggu `response.completed`, `response.failed`, atau `response.incomplete` sebelum mengirim giliran berikutnya. Sebelum
+event terminal itu, frame mendapat event `error` dengan kode `response_in_progress` dan tidak dimasukkan ke antrean.
+
+| Batas                                | Nilai      |
+| ------------------------------------ | ---------- |
+| Frame pertama                        | 30 detik   |
+| Koneksi idle                         | 3 menit    |
+| Keepalive                            | 25 detik   |
+| Konteks per koneksi                  | 32 MiB     |
+| Output per giliran                   | 8 MiB      |
+| Frame masuk terbesar                 | 32 MiB     |
+| Frame yang menunggu setelah event terminal | 256 KiB |
+
+Setelah event terminal, gateway mungkin masih menyelesaikan giliran tersebut. Frame berikutnya menunggu di satu slot dan ukurannya harus
+paling banyak 256 KiB. Frame di atas 256 KiB dan paling banyak 32 MiB mendapat `websocket_connection_limit_reached` dan tidak dimasukkan ke antrean. Tunggu sebentar
+lalu kirim lagi, atau sambungkan kembali dengan frame penuh. Frame di atas 32 MiB menutup koneksi dengan kode `1009`. Batas masuk 32 MiB
+tetap berlaku saat tidak ada giliran yang sedang diselesaikan.
+
+Koneksi idle ditutup dengan kode `1000`. Menutup soket menghapus konteksnya. Tidak ada
+rute `GET /responses/{id}` dan tidak ada percakapan tersimpan untuk dilanjutkan.
+
+## Error
+
+Error tingkat koneksi berupa event `error` dengan `code`, `message`, `param`, `status`, dan objek `error`
+bersarang yang membawa `code`, `message`, dan `param` yang sama. Misalnya, frame yang dikirim saat respons sedang berjalan mengembalikan
+event ini.
+
+```json
+{
+  "type": "error",
+  "sequence_number": 0,
+  "code": "response_in_progress",
+  "message": "A response is already in progress on this connection.",
+  "param": null,
+  "status": 400,
+  "error": {
+    "type": "invalid_request_error",
+    "code": "response_in_progress",
+    "message": "A response is already in progress on this connection.",
+    "param": null
+  }
+}
+```
+
+Kegagalan penyedia setelah stream dimulai adalah `response.failed`.
+
+| Yang terjadi                          | Yang Anda terima                                                          |
+| ------------------------------------- | ------------------------------------------------------------------------- |
+| Kunci hilang saat menyambung          | HTTP `401`                                                                |
+| Sesi hilang saat menyambung           | HTTP `400`                                                                |
+| Kapasitas tidak tersedia saat menyambung | HTTP `503`                                                              |
+| Kunci tidak valid                     | event `error` dengan status `401`, lalu ditutup                           |
+| Penyedia mengembalikan `401` atau `403` | event `error` dengan status tersebut, lalu ditutup                      |
+| Frame sebelum event terminal          | `error` dengan kode `response_in_progress`                                |
+| `previous_response_id` kedaluwarsa atau salah | `error` dengan kode `previous_response_not_found`                   |
+| Model diubah pada delta               | `previous_response_not_found` dengan `param` bernilai `model`             |
+| JSON atau jenis frame tidak valid     | `error`, lalu ditutup `1008`                                              |
+| Tidak ada frame pertama dalam 30 detik | `error` dengan kode `websocket_connection_limit_reached`, lalu ditutup `1008` |
+| Frame di atas 32 MiB                  | ditutup `1009`                                                            |
+| Konteks atau output melebihi anggaran | ditutup `1009`                                                            |
+| Kapasitas bersama habis               | ditutup `1009`                                                            |
+| Idle selama 3 menit                   | ditutup `1000`                                                            |
+| Penyedia gagal di tengah stream       | `response.failed`                                                         |
+
+Koneksi berbagi kapasitas gateway inferensi. `503` saat menyambung atau `1009` di tengah giliran dapat berasal dari kapasitas bersama itu
+bahkan saat koneksi ini berada di bawah batasnya sendiri.
+
+Penolakan pra-stream lainnya mempertahankan koneksi dan titik pemeriksaan sebelumnya. Giliran yang gagal atau diinterupsi tidak menetapkan
+output.

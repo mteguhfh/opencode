@@ -1,0 +1,357 @@
+---
+title: "Kebijakan"
+description: "Izinkan atau tolak aksi OpenCode pada sumber daya bernama, dengan kebijakan terkelola dan organisasi yang lebih tinggi daripada konfigurasi pengguna dan proyek."
+---
+
+Kebijakan menentukan apakah OpenCode boleh melakukan aksi pada sumber daya bernama. Kebijakan
+ditulis di bawah `policies` dan juga dapat dikirim oleh ruang kerja
+[OpenCode Console](/console) yang terhubung.
+
+Kebijakan terpisah dari [izin](/permissions). Izin adalah aturan alat per agen
+yang dapat `allow`, `deny`, atau `ask`. Kebijakan bersifat biner, tidak pernah meminta konfirmasi, dan hanya
+memperketat apa yang seharusnya diizinkan oleh izin dan penyedia.
+
+## Konfigurasi
+
+Tolak satu penyedia di semua tempat dengan menambahkan pernyataan ke `opencode.jsonc`:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "policies": [{ "action": "provider.use", "resource": "openai", "effect": "deny" }],
+}
+```
+
+Penyedia yang ditolak menghilang dari katalog dan pemilihan model meskipun memiliki
+kredensial yang valid.
+
+Rilis sebelumnya membaca kebijakan dari `experimental.policies`. Kunci itu masih berfungsi dan
+digabungkan ke `policies`:
+
+```jsonc
+{
+  "experimental": {
+    "policies": [{ "action": "provider.use", "resource": "openai", "effect": "deny" }],
+  },
+}
+```
+
+## Pernyataan
+
+Setiap pernyataan memiliki tiga bidang:
+
+| Bidang     | Nilai                                                                                                                                                   | Arti                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `action`   | `provider.use`, `tool.use`, `integration.connect`, `integration.use`, `mcp.use`, `skill.use`, `plugin.use`, `websearch.use`, `experimental.server.pair` | Operasi yang dikendalikan                            |
+| `resource` | string atau pola wildcard                                                                                                                               | Sasaran pernyataan; bergantung pada aksi             |
+| `effect`   | `allow`, `deny`                                                                                                                                         | Keputusan saat pernyataan ini cocok                  |
+
+Pernyataan yang gagal validasi akan dibuang dengan peringatan di log server dan
+sisa daftarnya tetap berlaku. Periksa log setelah menyunting `deny`.
+
+## Pencocokan
+
+Sumber daya memakai wildcard nilai utuh yang sama seperti izin: `*` cocok dengan nol atau
+lebih karakter dan `?` cocok dengan satu karakter.
+
+```jsonc
+{
+  "policies": [{ "action": "provider.use", "resource": "company-*", "effect": "deny" }],
+}
+```
+
+Ini menolak `company-us` dan `company-eu`. Pola yang diakhiri ` *` juga cocok dengan
+nilai tanpa argumen, sehingga `shell:git push *` mencakup `git push` saja.
+
+## Urutan
+
+Saat beberapa pernyataan cocok, pernyataan terakhir yang menang. Tidak ada aturan kekhususan, jadi
+letakkan pernyataan luas terlebih dahulu dan pengecualian setelahnya. Jika tidak ada yang cocok,
+aksi diizinkan.
+
+```jsonc
+{
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "anthropic", "effect": "allow" },
+  ],
+}
+```
+
+Hanya Anthropic yang tetap tersedia.
+
+## Penyedia
+
+`provider.use` mengendalikan apakah suatu penyedia dapat digunakan sama sekali. Sumber dayanya adalah
+ID penyedia: `anthropic`, `openai`, `opencode`, atau ID kustom dari
+[`providers`](/providers).
+
+```jsonc
+{
+  "providers": {
+    "company-ai": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "https://ai.company.example/v1" },
+    },
+  },
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "company-ai", "effect": "allow" },
+  ],
+}
+```
+
+Entri `providers` mengonfigurasi endpoint; pernyataan menjadikannya satu-satunya
+penyedia yang akan digunakan OpenCode. Kebijakan berlaku melalui cara apa pun penyedia menjadi dikenal: data katalog,
+variabel lingkungan, akun tersimpan, plugin bawaan, atau konfigurasi.
+
+Gunakan `provider.use` alih-alih daftar `enabled_providers` dan `disabled_providers` V1.
+Berkas V1 tetap dimuat; lihat
+[Migrasi dari V1](/migrate-v1#supported-fields-without-direct-native-equivalents).
+
+## Alat
+
+Pernyataan `tool.use` menolak secara keras pemeriksaan [izin](/permissions). Sumber dayanya adalah
+`<action>:<value>`, dicocokkan dengan setiap sumber daya yang diperiksa alat.
+
+```jsonc
+{
+  "policies": [
+    { "action": "tool.use", "resource": "shell:git push *", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*.env", "effect": "deny" },
+    { "action": "tool.use", "resource": "webfetch:*", "effect": "deny" },
+  ],
+}
+```
+
+Pemeriksaan yang ditolak gagal dengan `Blocked by configuration policy` alih-alih meminta konfirmasi. Kebijakan
+berlaku setelah aturan agen dan persetujuan tersimpan, sehingga menimpa `ask` dan
+persetujuan "Allow always" sama-sama.
+
+| Pola                         | Memblokir                                   |
+| ---------------------------- | ------------------------------------------- |
+| `shell:*`                    | Setiap perintah shell                       |
+| `read:*/.ssh/*`              | Membaca materi SSH                          |
+| `external_directory:*`       | Akses apa pun di luar lokasi atau worktree  |
+| `subagent:general`           | Menjalankan satu subagen                    |
+| `github_delete_repository:*` | Satu alat MCP                               |
+| `*`                          | Semua yang belum ditolak                    |
+
+Pernyataan `tool.use` dengan `allow` tidak pernah memberikan akses. Pernyataan itu hanya mencabut `deny`
+lebih luas sebelumnya, setelah itu aturan agen sendiri yang menentukan.
+
+```jsonc
+{
+  "policies": [
+    { "action": "tool.use", "resource": "shell:*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git status *", "effect": "allow" },
+  ],
+}
+```
+
+`git status` kembali ke aturan `shell` agen; setiap perintah lain diblokir.
+
+## Integrasi
+
+Integrasi adalah apa pun yang Anda hubungkan di `/connect`: OpenCode Console
+(`opencode`), penyedia seperti `anthropic`, layanan pencarian web seperti `exa`,
+atau origin konfigurasi well-known seperti `https://ai.acme.com`. Masuk ke server MCP
+tidak terpengaruh oleh kebijakan integrasi; gunakan `mcp.use` untuk mengendalikan server
+MCP.
+
+`integration.connect` mengendalikan integrasi mana yang dicantumkan `/connect` dan mana yang dapat
+dihubungkan. Sumber dayanya adalah ID integrasi.
+
+`integration.use` mengendalikan semua yang disediakan integrasi: penyedia dan
+modelnya, pencarian webnya, serta server MCP dan konfigurasi yang dikirim ruang kerja Console atau
+origin well-known. Sumber dayanya adalah `<integration>#<account>`, dengan
+akun adalah ID organisasi atau akun yang terhubung, seperti
+`opencode#org_01M3CAP8H43Z49CER6NT0Y3ZF1`. Tanpa akun terhubung, sumber dayanya adalah
+ID integrasi saja: tier gratis tanpa masuk adalah `opencode`, variabel lingkungan
+`ANTHROPIC_API_KEY` adalah `anthropic`, dan penyedia dari `opencode.json` adalah
+ID penyedianya.
+
+Kebijakan MDM ini hanya memerlukan satu ruang kerja Console dan tidak ada yang lain. Lihat [Enterprise](/enterprise) untuk contoh lainnya:
+
+```jsonc
+{
+  "policies": [
+    { "action": "integration.connect", "resource": "*", "effect": "deny" },
+    { "action": "integration.connect", "resource": "opencode", "effect": "allow" },
+    { "action": "integration.use", "resource": "*", "effect": "deny" },
+    { "action": "integration.use", "resource": "opencode#org_01M3CAP8H43Z49CER6NT0Y3ZF1", "effect": "allow" },
+  ],
+}
+```
+
+`/connect` hanya menawarkan Console agar anggota dapat masuk. Tier gratis, akun Console
+pribadi, organisasi lain, kunci API lingkungan, dan penyedia dari
+`opencode.json` semuanya tidak tersedia. Penyedia, server MCP, dan
+pencarian web ruang kerja berfungsi, dan mengubahnya di Console tidak memerlukan profil MDM baru.
+
+Hanya kebijakan terkelola yang dapat menahan server MCP dan konfigurasi yang dikirim integrasi;
+kebijakan integrasi itu sendiri tetap berlaku dalam kedua kasus.
+
+## Server MCP, keahlian, dan plugin
+
+| Aksi         | Sumber daya                                                       |
+| ------------ | ----------------------------------------------------------------- |
+| `mcp.use`    | [Server MCP](/mcp-servers) berdasarkan nama yang dikonfigurasi    |
+| `skill.use`  | [Keahlian](/skills) berdasarkan ID-nya                            |
+| `plugin.use` | [Plugin](/plugins) berdasarkan nama paket tanpa versi atau jalur absolut |
+
+Plugin Git atau URL diizinkan berdasarkan sumber persisnya seperti yang dicatat npm: plugin yang tercantum sebagai
+`https://github.com/acme/plugin` tercatat sebagai `git+https://github.com/acme/plugin.git`,
+dan `acme/plugin` sebagai `github:acme/plugin`. Wildcard tidak mengizinkan ini, karena wildcard
+atas URL bukan batas yang aman; hanya `*` saja yang mengizinkannya. Plugin `file:` atau lokal lainnya
+dicocokkan berdasarkan jalur absolutnya, dan alias npm berdasarkan paket yang dipasangnya. Deny juga
+mencocokkan plugin seperti yang ditulis di konfigurasi.
+
+```jsonc
+{
+  "policies": [
+    { "action": "mcp.use", "resource": "*", "effect": "deny" },
+    { "action": "mcp.use", "resource": "github", "effect": "allow" },
+    { "action": "plugin.use", "resource": "opencode-acme-cli", "effect": "deny" },
+  ],
+}
+```
+
+Server MCP atau keahlian yang ditolak dihapus, dan plugin yang ditolak tidak dimuat, bagaimana pun
+konfigurasinya.
+
+### Meningkatkan dari `integration.use`
+
+Sebelum OpenCode 2.2.3, `integration.use` mencakup server MCP, keahlian, dan plugin
+melalui prefiks `mcp:`, `skill:`, atau `plugin:`. Pernyataan berprefiks tetap dimuat dan
+dikonversi menjadi `mcp.use`, `skill.use`, atau `plugin.use`.
+
+Pernyataan tanpa salah satu prefiks tersebut, termasuk `*` saja, kini berlaku untuk
+integrasi. Deny luas seperti
+
+```jsonc
+{ "action": "integration.use", "resource": "*", "effect": "deny" }
+```
+
+tidak lagi memblokir server MCP, keahlian, atau plugin. Sebaliknya, pernyataan itu memblokir setiap penyedia,
+termasuk tier gratis, kecuali ada pernyataan berikutnya yang mengizinkan suatu integrasi. Untuk mempertahankan
+makna lama, ganti dengan:
+
+```jsonc
+{
+  "policies": [
+    { "action": "mcp.use", "resource": "*", "effect": "deny" },
+    { "action": "skill.use", "resource": "*", "effect": "deny" },
+    { "action": "plugin.use", "resource": "*", "effect": "deny" },
+  ],
+}
+```
+
+Pengecualian berpindah dengan cara yang sama: `integration.use` `mcp:github` menjadi `mcp.use`
+`github`, dan `skill:team:review` menjadi `skill.use` `team:review`.
+
+Klien yang lebih lama dari 2.2.3 mengabaikan `integration.connect`, `integration.use` (dalam makna barunya),
+`mcp.use`, `skill.use`, dan `plugin.use`, jadi perlukan versi 2.2.3 atau lebih baru
+di mana pun Anda mengandalkannya.
+
+## Pencarian web
+
+`websearch.use` mengendalikan penyedia pencarian web yang dapat digunakan alat `websearch`. Sumber dayanya
+adalah ID penyedia: `opencode` untuk OpenCode Web Search dari Console, penyedia
+bawaan seperti `exa`, `firecrawl`, `parallel`, `tavily`, atau `tinyfish`, atau
+ID penyedia yang ditambahkan plugin.
+
+```jsonc
+{
+  "policies": [
+    { "action": "websearch.use", "resource": "*", "effect": "deny" },
+    { "action": "websearch.use", "resource": "opencode", "effect": "allow" },
+  ],
+}
+```
+
+Penyedia yang ditolak dihapus meskipun berfungsi tanpa kunci API, seperti Exa dan
+TinyFish. Saat setiap penyedia ditolak, alat `websearch` tidak lagi ditawarkan.
+Klien yang lebih lama dari 2.2.6 mengabaikan `websearch.use`.
+
+## Akses jarak jauh
+
+`experimental.server.pair` dengan sumber daya `*` dan `deny` mematikan akses jarak jauh ke
+layanan latar belakang. OpenCode menolak tautan pemasangan, perangkat yang sudah dipasangkan, dan
+koneksi dari mesin lain, serta tidak memulai terowongan `opencode pair --remote`.
+CLI, aplikasi desktop, dan editor di mesin yang sama tetap berfungsi.
+
+```jsonc
+{
+  "policies": [{ "action": "experimental.server.pair", "resource": "*", "effect": "deny" }],
+}
+```
+
+Letakkan di konfigurasi terkelola untuk menegakkannya sejak layanan mulai dan mencegah
+terowongan dimulai. Kebijakan ruang kerja Console dimuat secara asinkron setelah startup,
+jadi setelah dimuat kebijakan itu menolak pemasangan, sesi yang dipasangkan, dan koneksi non-loopback tanpa
+mencegah terowongan dimulai. Jalankan `opencode service restart` setelah mengubah konfigurasi terkelola
+untuk menghentikan terowongan yang berjalan dan menutup koneksi yang terbuka.
+
+## Prioritas
+
+Pengaturan biasa membuat konfigurasi terdekat menang. Kebijakan membalikkan itu: pernyataan
+dari konfigurasi yang lebih luas dievaluasi belakangan, sehingga menimpa yang lebih sempit. Konfigurasi terkelola
+dan Console yang terhubung selalu lebih tinggi daripada berkas pengguna dan proyek.
+
+| Otoritas  | Sumber                                                                                                                                                               |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 (tertinggi) | MDM / Group Policy: preferensi terkelola macOS (`/Library/Managed Preferences/ai.opencode.managed.plist`) atau registri Windows (`HKLM\SOFTWARE\Policies\opencode`) |
+| 2         | Sistem `opencode.json(c)` (`/Library/Application Support/opencode`, `/etc/opencode`, `%ProgramData%\opencode`)                                                       |
+| 3         | Ruang kerja OpenCode Console yang terhubung                                                                                                                          |
+| 4         | Global `~/.config/opencode/opencode.json(c)`                                                                                                                         |
+| 5         | `opencode.json(c)` langsung; direktori luar mengalahkan direktori dalam                                                                                              |
+| 6 (terendah) | `.opencode/opencode.json(c)`; direktori luar mengalahkan direktori dalam                                                                                            |
+
+Repositori tidak dapat mengaktifkan kembali penyedia yang Anda tolak secara global:
+
+```jsonc title="~/.config/opencode/opencode.jsonc"
+{
+  "policies": [{ "action": "provider.use", "resource": "openai", "effect": "deny" }],
+}
+```
+
+```jsonc title="project/opencode.jsonc"
+{
+  "policies": [{ "action": "provider.use", "resource": "openai", "effect": "allow" }],
+}
+```
+
+`openai` tetap ditolak. Dalam satu berkas, pernyataan mempertahankan urutan tulisnya.
+
+## Console
+
+Ruang kerja di [OpenCode Console](/console) mengompilasi kebijakan Providers dan Tools-nya
+menjadi pernyataan `policies` biasa di konfigurasi ruang kerja. OpenCode
+menggabungkan konfigurasi itu seperti berkas konfigurasi yang berperingkat tepat di bawah preferensi terkelola
+dan berkas sistem, sehingga `deny` organisasi tidak dapat dicabut oleh
+`allow` repositori atau pengguna, dan `allow` organisasi mencabut `deny` dengan otoritas lebih rendah.
+Preferensi terkelola dan berkas sistem tetap menimpa ruang kerja.
+
+Penolakan dari pernyataan ini menyebut nama ruang kerja:
+
+```text
+Blocked by Acme's policy
+```
+
+Pernyataan mengikuti akun yang terhubung.
+
+| Event                       | Hasil                                              |
+| --------------------------- | -------------------------------------------------- |
+| Perubahan kebijakan Console | Diterapkan pada pengambilan berikutnya, sekitar setiap lima menit |
+| Beralih ke ruang kerja lain | Pernyataan diganti dengan milik ruang kerja tersebut |
+| Putuskan                    | Pernyataan dihapus                                 |
+| Console tidak dapat dijangkau | Pernyataan terakhir untuk koneksi itu tetap berlaku |
+
+Plugin Console dan plugin kebijakan tidak dapat dinonaktifkan dari `plugins`; lihat
+[kontrol plugin](/plugins#control).
+
+<Callout type="note">
+  Kebijakan tidak mengonfigurasi endpoint atau kredensial, dan tidak dapat membuat penyedia yang tidak dapat digunakan menjadi dapat digunakan. Kebijakan juga tidak
+  melakukan sandbox pada kode plugin: penyedia yang ditolak diblokir pada jalur penyedia dan model normal.
+</Callout>

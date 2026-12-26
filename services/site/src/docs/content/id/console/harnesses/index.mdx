@@ -1,0 +1,116 @@
+---
+title: "Harness"
+description: "Pakai model Console dan Go dari agen pengodean dan aplikasi AI lain."
+---
+
+Console berfungsi dengan agen pengodean selain OpenCode. Arahkan harness ke gateway Console dengan kunci API untuk memakai model
+berbayar atau model Go apa pun, dan penggunaan ditagih ke ruang kerja Anda seperti permintaan lainnya.
+
+| Harness                                       | Bayar sesuai pemakaian | Go        | MCP |
+| --------------------------------------------- | ------------- | --------- | --- |
+| [Claude Code](/console/harnesses/claude-code) | Ya           | Ya       | Ya |
+| [Codex](/console/harnesses/codex)             | Ya           | Ya       | Ya |
+| [Hermes](/console/harnesses/hermes)           | Bawaan      | Bawaan  | Ya |
+| [OpenClaw](/console/harnesses/openclaw)       | Plugin        | Bawaan  | Ya |
+| [Pi](/console/harnesses/pi)                   | Bawaan      | Bawaan  | Ya |
+| [Raycast](/console/harnesses/raycast)         | Ekstensi     | Ekstensi | Ya |
+
+Model obrolan tingkat gratis hanya tersedia dari dalam OpenCode. Harness lain menerima HTTP `403` untuk model tersebut,
+bahkan dengan kunci Console API. Pakai model berbayar atau langganan Go.
+
+## Console CLI
+
+[Console CLI](https://github.com/anomalyco/opencode-console-cli) menghubungkan harness ke ruang kerja Anda dengan satu
+perintah. Perintah ini memerlukan Node.js 22 atau lebih baru.
+
+| Harness          | Perintah                                        |
+| ---------------- | ---------------------------------------------- |
+| Claude Code      | `npx @opencode/console setup claude-code`      |
+| Codex            | `npx @opencode/console setup codex`            |
+| Hermes           | `npx @opencode/console setup hermes`           |
+| OpenClaw         | `npx @opencode/console setup openclaw`         |
+| Pi               | `npx @opencode/console setup pi`               |
+| DeepSeek Harness | `npx @opencode/console setup deepseek-harness` |
+
+Browser Anda membuka Console, tempat Anda menyetujui login dan memilih ruang kerja. Harness lalu mendapatkan
+
+- model ruang kerja, melalui Console
+- kebijakan ruang kerja, yang diperiksa sebelum setiap panggilan alat
+- server MCP, keahlian, dan instruksi ruang kerja
+
+CLI menjaga harness tetap selaras dengan ruang kerja dan memperbarui dirinya sendiri.
+
+Untuk mempertahankan login dan model milik harness, seperti langganan Claude atau ChatGPT, tambahkan `--keep-provider`. Harness
+tetap mendapatkan kebijakan, server MCP, keahlian, dan instruksi ruang kerja. Ini berlaku untuk Claude Code, Codex, Hermes, dan OpenClaw.
+
+```bash
+npx @opencode/console setup codex --keep-provider
+```
+
+Untuk menyiapkan harness secara manual, atau harness yang tidak dicakup CLI, gunakan kunci API dan base URL berikut.
+
+## Dapatkan kunci API
+
+Harness diautentikasi dengan kunci Console API. Pilihan tercepat adalah
+[kunci API pribadi](/console/api#personal-api-keys), yang memanggil model atas nama Anda.
+
+1. Pilih ruang kerja di [Console](https://opencode.ai/console) dan pilih **API keys** dari menu akun.
+2. Klik **Create API key** dan beri nama kunci. Jika Anda melihat **For**, biarkan **Me** terpilih.
+3. Klik **Create** dan salin kunci. Kunci hanya ditampilkan sekali.
+
+```text
+oc_sk_1a2b3c4d5e6f_...
+```
+
+Penggunaan dihitung terhadap [anggaran anggota](/console/budgets#member-budgets) Anda. Pakai kunci dari ruang kerja yang memiliki kredit untuk
+bayar sesuai pemakaian, atau dari ruang kerja yang berlangganan [Go](/console/go) untuk Go.
+
+Untuk mesin bersama atau CI, pemilik dan admin dapat membuat kunci [akun layanan](/console/api#service-accounts) sebagai gantinya,
+agar penggunaan tidak terikat pada satu orang.
+
+## Base URL
+
+Bayar sesuai pemakaian dan Go dilayani dari base URL yang berbeda. Gunakan yang sesuai dengan paket Anda.
+
+| Paket          | Base URL                           |
+| ------------- | ---------------------------------- |
+| Bayar sesuai pemakaian | `https://opencode.ai/inference`    |
+| Go            | `https://opencode.ai/inference/go` |
+
+Tambahkan jalur untuk API yang dipahami harness Anda. Setiap API melayani setiap model teks berbayar dan model Go: Console mengirim permintaan
+ke endpoint milik model itu saat model memahami API tersebut, dan menerjemahkannya jika tidak.
+
+| API                     | Jalur                                            |
+| ----------------------- | ----------------------------------------------- |
+| OpenAI Responses        | `/openai/v1/responses`                          |
+| OpenAI Chat Completions | `/openai/v1/chat/completions`                   |
+| Anthropic Messages      | `/anthropic/v1/messages`                        |
+| Gemini                  | `/google/v1beta/models/<model>:generateContent` |
+
+```text
+https://opencode.ai/inference/go/openai/v1/chat/completions
+```
+
+## Sesi
+
+Kirim ID sesi yang stabil dengan setiap permintaan agar Console dapat merutekan percakapan secara konsisten dan memakai ulang
+cache prompt-nya. Go [memerlukannya](/console/go#where-can-i-use-it).
+
+```text
+x-opencode-session: ses_...
+```
+
+Console juga mengenali header sesi asli yang dikirim Claude Code, Codex, Hermes, dan Pi, dan OpenClaw mengirim
+`x-opencode-session` sendiri, jadi tidak ada yang memerlukan konfigurasi tambahan.
+
+## Console MCP
+
+Harness dengan dukungan MCP dapat mengelola ruang kerja Anda melalui server Console MCP. Server ini memakai OAuth dengan dynamic client
+registration, jadi Anda masuk dari browser alih-alih menempelkan kunci.
+
+```text
+https://opencode.ai/console/mcp
+```
+
+Setiap halaman harness menunjukkan cara menambahkannya. OpenCode menambahkan server secara otomatis sebagai `opencode_console` saat ruang kerja Anda
+mengaktifkannya, dan meminta Anda masuk dari browser saat pertama kali memakainya.

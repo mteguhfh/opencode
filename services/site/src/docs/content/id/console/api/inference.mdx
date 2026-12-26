@@ -1,0 +1,370 @@
+---
+title: "Inference API"
+description: "Panggil model yang kompatibel dengan OpenAI, Anthropic, dan Gemini melalui inferensi Console dengan satu header autentikasi."
+---
+
+Inferensi Console menyajikan API yang kompatibel dengan OpenAI, Anthropic, dan Gemini dari `https://opencode.ai/inference`. Untuk model
+teks, kirim permintaan JSON `POST` ke endpoint yang sesuai dengan keluarga API model, atau gunakan penyedia
+[AI SDK](/console/api/ai-sdk). Gunakan [Responses WebSocket](/console/api/responses-websocket) untuk koneksi persisten,
+serta API [Images](/console/api/images) dan [Videos](/console/api/videos) untuk media.
+
+```bash
+curl -X POST "https://opencode.ai/inference/openai/v1/chat/completions" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "kimi-k3",
+    "messages": [{ "role": "user", "content": "Say hi" }]
+  }'
+```
+
+## Autentikasi
+
+Ganti `<token>` dengan [kunci API pribadi](/console/api#personal-api-keys) atau [kunci akun layanan](/console/api#service-accounts) yang dibuat di [Console](https://opencode.ai/console). Model berbayar
+memerlukan header tersebut. Model chat tingkat gratis hanya tersedia dari dalam OpenCode; klien lain menerima HTTP `403`,
+bahkan dengan kunci API. Gunakan model berbayar atau langganan [Go](/console/go) dari klien lain.
+
+```text
+Authorization: Bearer <token>
+```
+
+## Endpoint
+
+| API                           | Endpoint                                                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| OpenAI Chat Completions       | `/inference/openai/v1/chat/completions`                                                                                        |
+| OpenAI Responses              | `/inference/openai/v1/responses`                                                                                               |
+| Responses WebSocket           | OpenCode Models `wss://opencode.ai/inference/openai/v1/responses`<br />Go `wss://opencode.ai/inference/go/openai/v1/responses` |
+| Anthropic Messages            | `/inference/anthropic/v1/messages`                                                                                             |
+| Gemini                        | `/inference/google/v1beta/models/<model>:generateContent`                                                                      |
+| System One (keputusan)        | `/inference/systemone/v1/systemone`                                                                                            |
+| OpenAI Decisions              | `/inference/openai/v1/decisions`                                                                                               |
+| OpenAI Embeddings             | `/inference/openai/v1/embeddings`                                                                                              |
+| [Images](/console/api/images) | API native khusus penyedia                                                                                                     |
+| [Videos](/console/api/videos) | API native khusus penyedia                                                                                                     |
+| OpenAI Transcriptions         | `/inference/openai/v1/audio/transcriptions`                                                                                    |
+| OpenAI Speech                 | `/inference/openai/v1/audio/speech`                                                                                            |
+
+Setiap model teks dilayani oleh satu keluarga API. Gambar dan video memakai API native penyedianya, dan model audio memakai
+endpoint transkripsi dan suara OpenAI. Lihat tabel
+[endpoint model](/console/models#endpoints), atau ambil daftar langsungnya:
+
+```bash
+curl https://opencode.ai/inference/v1/models
+```
+
+[API daftar model](/console/api/models) menjelaskan setiap bidang dalam respons, serta daftar Console yang menyertakan
+penyedia terhubung Anda.
+
+### OpenAI Chat Completions
+
+Model terbuka seperti `kimi-k3`, `glm-5.3`, `minimax-m3`, dan model gratis memakai API Chat Completions.
+
+```bash
+curl -X POST "https://opencode.ai/inference/openai/v1/chat/completions" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "glm-5.3",
+    "messages": [{ "role": "user", "content": "Say hi" }]
+  }'
+```
+
+### OpenAI Responses
+
+Model GPT memakai API Responses.
+
+```bash
+curl -X POST "https://opencode.ai/inference/openai/v1/responses" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-6.1-sol",
+    "input": "Say hi"
+  }'
+```
+
+Untuk menjaga satu koneksi tetap terbuka lintas giliran, gunakan [Responses WebSocket](/console/api/responses-websocket).
+
+### Anthropic Messages
+
+Model Claude dan Qwen memakai API Messages. `max_tokens` wajib diisi.
+
+```bash
+curl -X POST "https://opencode.ai/inference/anthropic/v1/messages" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "claude-sonnet-5-5",
+    "max_tokens": 1024,
+    "messages": [{ "role": "user", "content": "Say hi" }]
+  }'
+```
+
+### Gemini
+
+Model Gemini menerima nama model dan metode di jalur. Ganti `:generateContent` dengan `:streamGenerateContent` untuk
+men-streaming respons.
+
+```bash
+curl -X POST "https://opencode.ai/inference/google/v1beta/models/gemini-4-argon:generateContent" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "contents": [{ "parts": [{ "text": "Say hi" }] }]
+  }'
+```
+
+### System One
+
+Model keputusan seperti `jev-1.14`, `gemini-decision-1`, dan `gpt-6-luna-decision` menjawab pertanyaan bertipe tentang
+`state` alih-alih menghasilkan teks. Lihat [model keputusan](/console/models#jev) untuk jenis pertanyaan dan input media.
+
+```bash
+curl -X POST "https://opencode.ai/inference/systemone/v1/systemone" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "jev-1.14",
+    "state": "My card was charged twice and I need a refund today",
+    "questions": { "urgent": { "type": "noul", "instructions": "Is this request urgent?" } }
+  }'
+```
+
+Model yang sama juga menerima format Decisions OpenAI di `/inference/openai/v1/decisions`.
+
+### OpenAI Embeddings
+
+Model embedding seperti `text-embedding-3-small` dan `qwen3-embedding-8b` memakai API Embeddings. Lihat
+[model embedding](/console/models#embedding-models) untuk setiap model dan opsinya.
+
+```bash
+curl -X POST "https://opencode.ai/inference/openai/v1/embeddings" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwen3-embedding-8b",
+    "input": "How do I reset my password?"
+  }'
+```
+
+### Ucapan ke teks
+
+Model ucapan-ke-teks seperti `gpt-transcribe` dan `gemini-transcribe-1` memakai endpoint transkripsi OpenAI. Lihat
+[model transkripsi](/console/models#transcription-models) untuk setiap model dan harganya.
+
+```bash
+curl -X POST "https://opencode.ai/inference/openai/v1/audio/transcriptions" \
+  -H "Authorization: Bearer <token>" \
+  -F model=gpt-transcribe \
+  -F file=@meeting.m4a
+```
+
+Kirim formulir multipart dengan audio sebagai `file` dan modelnya. Console menagih audio yang dilaporkan penyedia, jadi
+permintaan ini hanya menerima jawaban JSON. `response_format` menerima `json` sebagai default, atau `verbose_json`. Format
+lain ditolak sebelum unggahan dikirim.
+
+| Bidang                    | Wajib    | Nilai                                                                                                                              |
+| ------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `file`                    | Ya       | Satu berkas audio. Seluruh permintaan multipart harus paling besar 25 MiB.                                                         |
+| `model`                   | Ya       | ID model transkripsi dari katalog.                                                                                                 |
+| `response_format`         | Tidak    | `json` (default) atau `verbose_json`. `verbose_json` menambahkan pewaktuan tempat model melaporkannya, seperti `segments` dan `words`. |
+| `stream`                  | Tidak    | `true` untuk men-streaming event transkrip. Hanya `gpt-transcribe` yang melakukan streaming; model lain menolaknya sebelum memanggil penyedia. |
+| `language`, `languages[]` | Tidak    | Bahasa yang diucapkan. Ulangi `languages[]` untuk lebih dari satu bahasa. Model non-OpenAI memakai `language`, jika tidak, nilai `languages[]` pertama. |
+| `prompt`                  | Tidak    | Teks yang memandu transkrip. Sampai ke host OpenAI dan Whisper; penyedia lain mengabaikannya.                                     |
+| `keywords[]`              | Tidak    | Kata yang dikenali, diulang. xAI menerimanya sebagai `keyterm` dan Gemini sebagai `customVocabulary`; host Whisper dan Mistral mengabaikannya. |
+| `temperature`             | Tidak    | Suhu sampling bila model mendukungnya.                                                                                             |
+
+Format audio yang diterima bervariasi menurut model. Jenis umumnya adalah MP3, WAV, M4A, MP4, FLAC, OGG, WebM, dan AAC, dan setiap
+model menerima sebagian darinya. `gpt-transcribe` juga menerima PCM mentah, dan `gemini-transcribe-1` juga menerima AIFF. Periksa
+`modalities.input` di [daftar model langsung](/console/api/models#inference-model-lists) untuk jenis setiap model.
+
+```json
+{
+  "text": "OpenCode Console now serves transcription models.",
+  "usage": {
+    "type": "duration",
+    "seconds": 3.2,
+    "cost": 0.00024,
+    "opencode": {
+      "billing_source": "balance",
+      "list_cost": 0.00024,
+      "tokens": {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache_read": 0,
+        "cache_write_5m": 0,
+        "cache_write_1h": 0
+      }
+    }
+  }
+}
+```
+
+Model dengan harga per durasi melaporkan `usage` dengan `type: "duration"` dan `seconds` yang ditagih. Model Gemini melaporkan
+`type: "tokens"` dengan `input_tokens`, `output_tokens`, dan `total_tokens` sebagai gantinya. Bidang `cost` dan `opencode` adalah
+bidang penagihan yang dijelaskan di bagian [Biaya](#cost).
+
+- `gpt-transcribe` men-streaming transkrip dan meneruskan opsi OpenAI, termasuk `prompt`, `languages[]`,
+  `keywords[]`, dan `timestamp_granularities[]`.
+- `grok-voice-transcribe-2.0` mengirim `keywords[]` sebagai `keyterm` xAI dan membuang `prompt`.
+- `gemini-transcribe-1` mengirim audio secara inline dan `keywords[]` sebagai `customVocabulary`. Model ini membuang `prompt`.
+- Model Voxtral meneruskan `language` dan `temperature`; penyedianya membuang `prompt` dan `keywords[]`.
+- Host Whisper menjawab dengan `verbose_json`, yang diproyeksikan ke `text`, `language`, `duration`, `segments`, `words`, dan
+  `usage`. Host ini meneruskan `prompt`, `language`, dan `temperature`, serta membuang `keywords[]`.
+
+#### Streaming transkrip
+
+Atur `stream: true` pada `gpt-transcribe` untuk menerima Server-Sent Events `transcript.text.*` dari OpenAI. Setiap
+`transcript.text.delta` membawa sepotong teks di `delta`, dan `transcript.text.done` terakhir membawa `text` lengkap
+serta `usage` dengan penagihan.
+
+```bash
+curl -X POST "https://opencode.ai/inference/openai/v1/audio/transcriptions" \
+  -H "Authorization: Bearer <token>" \
+  -F model=gpt-transcribe \
+  -F stream=true \
+  -F file=@meeting.m4a
+```
+
+```text
+data: {"type":"transcript.text.delta","delta":"OpenCode Console "}
+
+data: {"type":"transcript.text.delta","delta":"now serves transcription models."}
+
+data: {"type":"transcript.text.done","text":"OpenCode Console now serves transcription models.","usage":{"type":"duration","seconds":3.2,"cost":0.00024,"opencode":{"billing_source":"balance","list_cost":0.00024,"tokens":{"input":0,"output":0,"reasoning":0,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0}}}}
+```
+
+### Teks ke ucapan
+
+Model suara seperti `grok-voice-tts-1.0` dan `gemini-3.8-flash-tts` memakai endpoint suara OpenAI. Lihat
+[model suara](/console/models#speech-models) untuk setiap model dan harganya.
+
+```bash
+curl -X POST "https://opencode.ai/inference/openai/v1/audio/speech" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "grok-voice-tts-1.0",
+    "input": "Hello from Console",
+    "voice": "eve",
+    "response_format": "mp3"
+  }' \
+  --output speech.mp3
+```
+
+Kirim JSON dengan teks yang akan diucapkan, model, dan suara. Console mengembalikan audio penyedia dengan jenis konten
+format yang diminta.
+
+| Bidang            | Wajib    | Nilai                                                                                                                                                             |
+| ----------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`           | Ya       | ID model suara dari katalog.                                                                                                                                      |
+| `input`           | Ya       | Teks yang akan diucapkan, dari 1 hingga 60.000 karakter.                                                                                                           |
+| `voice`           | Tidak    | Nama atau ID suara penyedia, atau `{ "id": "..." }`. Beberapa model memakai default bila tidak ada; model lain mewajibkannya.                                     |
+| `response_format` | Tidak    | `mp3` (default), `opus`, `aac`, `flac`, `wav`, atau `pcm`. Setiap model menyediakan sebagiannya, tercantum di tabel di bawah.                                     |
+| `stream_format`   | Tidak    | `audio` (default) mengembalikan byte audio; `sse` mengembalikan event `speech.audio.*`.                                                                            |
+| `speed`           | Tidak    | Pengali kecepatan positif. Model Gemini, Mistral, dan Together menolak nilai selain `1`.                                                                          |
+| `instructions`    | Tidak    | Panduan penyampaian. Model yang kompatibel dengan OpenAI menerimanya seperti dikirim, dan Gemini menerimanya di awal teks sebagai `<instructions>: <input>`. Penyedia lain mengabaikannya. |
+| `language`        | Tidak    | Bahasa yang diucapkan. Sampai ke xAI, Gemini, dan Together; model lain mengabaikannya. xAI mengaturnya ke `auto` secara default.                                  |
+
+Setiap model menerima suara dari penyedianya dan menyediakan sebagian format output.
+
+| Model                                               | Suara                                        | Format                                     | Catatan                                             |
+| --------------------------------------------------- | -------------------------------------------- | ------------------------------------------ | --------------------------------------------------- |
+| `grok-voice-tts-1.0`                                | nama suara xAI, seperti `eve`                | `mp3`, `wav`, `pcm`                        | `eve` adalah default; `speed` didukung.             |
+| `sonic-3`                                           | nama suara Cartesia, seperti `helpful woman` | `mp3`, `wav`, `pcm`                        | Suara wajib diisi.                                 |
+| `kokoro-82m`                                        | nama suara yang didukung model                | `mp3`, `opus`, `aac`, `flac`, `wav`, `pcm` | Kompatibel dengan OpenAI.                           |
+| `gemini-3.8-flash-tts`, `gemini-3.8-flash-lite-tts` | nama suara Gemini, seperti `Kore`            | `pcm`, `wav`                               | Ditagih per token; `instructions` dimasukkan ke dalam teks. |
+| `voxtral-tts-3`                                     | ID suara Mistral, seperti `en_paul_neutral`  | `mp3`, `wav`, `pcm`, `flac`, `opus`        | `speed` harus `1` atau dihilangkan.                 |
+
+Dengan default `stream_format: "audio"`, body respons adalah audionya sendiri dan `content-type` sesuai format, seperti
+`audio/mpeg` untuk MP3. Respons audio mentah tidak memiliki body JSON, jadi tidak membawa bidang penggunaan atau penagihan.
+
+#### Streaming event suara
+
+Atur `stream_format: "sse"` untuk menerima Server-Sent Events `speech.audio.*` dari OpenAI alih-alih byte mentah. Setiap
+`speech.audio.delta` membawa audio base64 di `audio`, dan `speech.audio.done` terakhir membawa `usage` serta penagihan
+permintaan. Model yang ditagih per karakter melaporkan `characters`; model Gemini melaporkan `input_tokens`, `output_tokens`, dan
+`total_tokens`.
+
+```bash
+curl -N -X POST "https://opencode.ai/inference/openai/v1/audio/speech" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "grok-voice-tts-1.0",
+    "input": "Hello from Console",
+    "voice": "eve",
+    "stream_format": "sse"
+  }'
+```
+
+```text
+data: {"type":"speech.audio.delta","audio":"SUQzBAAAA..."}
+
+data: {"type":"speech.audio.done","usage":{"characters":18,"cost":0.00027,"opencode":{"billing_source":"balance","list_cost":0.00027,"tokens":{"input":0,"output":0,"reasoning":0,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0}}}}
+```
+
+Kesalahan audio memakai amplop OpenAI.
+
+```json
+{ "error": { "type": "invalid_request_error", "message": "Only response_format json and verbose_json are supported" } }
+```
+
+`400` berarti opsi, suara, format, kecepatan, atau stream tidak valid. `401` adalah kunci yang hilang atau kedaluwarsa, `402` adalah
+saldo yang tidak cukup, `403` adalah akses model atau kebijakan konten, `404` adalah sumber daya penyedia yang tidak dikenal seperti ID suara,
+`410` adalah model usang, `413` adalah unggahan transkripsi di atas 25 MiB, `429` adalah batas laju yang meneruskan
+`Retry-After` penyedia, dan `502`, `503`, atau `504` adalah kegagalan, gangguan, atau timeout penyedia.
+
+[Go](/console/go#endpoints) melayani model keputusan dan embedding yang disertakannya di jalur yang sama di bawah
+`/inference/go`.
+
+Untuk mengirim banyak permintaan Messages, Chat Completions, Responses, Embeddings, atau pembuatan gambar dengan diskon dan membaca
+hasilnya nanti, gunakan [Batch API](/console/api/batches).
+
+## Biaya
+
+Setiap respons melaporkan biaya permintaan bagi Anda, di samping penggunaan yang sudah dikembalikan API-nya: di `usage` untuk OpenAI dan
+Anthropic, serta di `usageMetadata` untuk Gemini. Stream melaporkannya pada event yang membawa penggunaan akhir: potongan
+penggunaan akhir untuk Chat Completions dengan `stream_options.include_usage`, `response.completed` untuk Responses,
+`message_delta` untuk Messages, dan potongan terakhir untuk Gemini.
+
+```json
+"usage": {
+  "prompt_tokens": 1200,
+  "completion_tokens": 300,
+  "cost": 0.00412,
+  "opencode": {
+    "billing_source": "balance",
+    "list_cost": 0.00412,
+    "tokens": { "input": 1200, "output": 300, "reasoning": 120, "cache_read": 8000, "cache_write_5m": 0, "cache_write_1h": 0 }
+  }
+}
+```
+
+| Bidang                    | Arti                                                                                                                         |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `cost`                    | Dolar AS yang ditagihkan ke saldo Anda. `0` untuk model gratis dan untuk penggunaan [Go](/console/go) dalam batasnya. Dengan kunci penyedia Anda sendiri, perkiraan biaya dari penyedia Anda, kecuali penyedia melaporkan biayanya sendiri; tidak ada bila model tidak memiliki harga. |
+| `opencode.billing_source` | `free`, `balance`, `go`, `go-plus`, atau `byok` (kunci penyedia Anda sendiri).                                              |
+| `opencode.list_cost`      | Dolar AS dengan harga model, termasuk jam sibuk dan harga konteks panjang.                                                   |
+| `opencode.estimated`      | `true` bila `cost` adalah perkiraan dengan harga model, bukan jumlah yang ditagihkan OpenCode. Hanya diatur dengan kunci penyedia Anda sendiri. |
+| `opencode.allowance`      | Khusus Go: seberapa besar permintaan ini dihitung terhadap [batas penggunaan](/console/go#usage-limits) Anda, dalam dolar dari batas bulanan paket. |
+| `opencode.tokens`         | Token yang ditagihkan kepada Anda. `input` tidak termasuk baca dan tulis cache; `output` termasuk `reasoning`.             |
+
+[Images API](/console/api/images) melaporkan bidang yang sama pada respons, dan pada setiap gambar yang selesai dalam
+stream beserta biaya sejauh ini. Respons ucapan-ke-teks melaporkannya di `usage`, dengan `type: "duration"` dan `seconds`, atau
+`type: "tokens"` untuk Gemini. Stream suara SSE melaporkannya pada event `speech.audio.done` terakhir. Respons audio
+mentah tidak memiliki body JSON untuk membawa penggunaan.
+
+Model transkripsi menagih per menit audio dari detik yang dilaporkan penyedia, dan `gemini-transcribe-1` menagih
+token input dan token output transkrip sebagai gantinya. Model suara menagih karakter `input` yang dihitung sebagai code
+point Unicode dengan harga per karakter, dan model suara Gemini menagih token teks input serta token output audio sebagai gantinya. Permintaan
+suara yang ditagih per karakter menyelesaikan tagihan karakternya setelah penyedia menjawab, jadi tetap ditagih bila Anda memutus
+koneksi dari stream audio di tengah respons. Permintaan yang ditolak penyedia, stream suara yang berakhir sebelum mengirim audio
+apa pun, dan transkripsi yang tidak melaporkan penggunaan yang dapat ditagih semuanya tidak menagih apa pun. Lihat
+[harga transkripsi](/console/models#transcription-pricing) dan [harga suara](/console/models#speech-pricing) untuk
+setiap harga.
+
+Biaya diketahui saat respons berakhir, sebelum saldo atau penggunaan Go Anda diperbarui. Jika saldo atau batas Go Anda habis
+selama permintaan, Anda mungkin ditagih lebih sedikit dari yang dilaporkan, tidak pernah lebih.

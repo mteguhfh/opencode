@@ -1,0 +1,99 @@
+---
+title: "Ikhtisar SDK"
+description: "Host OpenCode di dalam aplikasi Anda dengan @opencode/sdk, yang melayani API di memori tanpa listener HTTP."
+---
+
+`@opencode/sdk` menghosting OpenCode langsung di dalam aplikasi Anda. Tidak seperti
+[klien jaringan](/build/client), paket ini merakit server OpenCode dan merutekan panggilan API
+melalui router HTTP-nya di memori. Paket ini tidak membuka listener HTTP dan tidak menambah
+hop jaringan antara klien dan server.
+
+Untuk Cloudflare Durable Objects, lihat [panduan Cloudflare](/build/sdk/cloudflare).
+
+Instal SDK:
+
+```sh
+bun add @opencode/sdk
+```
+
+## Membuat host
+
+`OpenCode.create()` mengembalikan host dengan kepemilikan eksplisit. Gunakan `await using` untuk
+melepaskan router, layanan Location, fiber, dan registrasi plugin terlingkup:
+
+```ts
+import { OpenCode } from "@opencode/sdk"
+
+await using opencode = await OpenCode.create()
+const session = await opencode.sessions.create({
+  location: { directory: "/workspace" },
+})
+
+await opencode.sessions.prompt({
+  sessionID: session.id,
+  text: "Review the current changes",
+})
+```
+
+Panggil `await opencode.close()` secara eksplisit bila manajemen sumber daya eksplisit
+tidak tersedia.
+
+Host tertanam memakai nilai Promise, error terdeklarasi, opsi permintaan,
+dan stream `AsyncIterable` yang sama dengan `@opencode/client`. Host ini mengekspos
+klien hasil generasi lengkap dan menambahkan alias praktis `sessions` dan `events`
+untuk grup sesi dan peristiwa.
+
+## Worktree
+
+Operasi worktree memerlukan `projectID`. Create dan refresh memuat konfigurasi dan plugin dari checkout kanonis
+tersimpan milik proyek. List hanya membaca inventaris tersimpan; remove mengaktifkan plugin kanonis dan memakai strategi yang tercatat,
+gagal bila strategi tersebut tidak tersedia.
+
+```ts
+const projectID = session.projectID
+const worktree = await opencode.worktree.create({ projectID, name: "task" })
+await opencode.worktree.refresh({ projectID })
+await opencode.worktree.remove({ projectID, directory: worktree.directory, force: false })
+```
+
+Refresh menemukan worktree di seluruh akar checkout yang dikenal memakai semua strategi yang tersedia. Daftarkan strategi khusus
+melalui [transformasi worktree milik plugin](/build/plugins/server#worktrees).
+
+## Streaming peristiwa
+
+```ts
+for await (const event of opencode.events.subscribe()) {
+  console.log(event.type)
+}
+```
+
+Teruskan `AbortSignal` melalui opsi permintaan hasil generasi, atau hentikan iterasi untuk membatalkan body responsnya.
+
+## Menyesuaikan
+
+Sesuaikan instans OpenCode Anda dengan mendaftarkan plugin. Teruskan plugin ke
+`OpenCode.create()` untuk menyesuaikan agen, model, alat, dan perilaku lain saat
+host tertanam mulai:
+
+```ts
+import { Plugin } from "@opencode/plugin"
+import { OpenCode } from "@opencode/sdk"
+
+const plugin = Plugin.define({
+  id: "customize-agent",
+  async setup(ctx) {
+    await ctx.agent.transform((agents) => {
+      agents.update("build", (agent) => {
+        agent.description = "Builds features and fixes bugs for our team"
+      })
+    })
+  },
+})
+
+await using opencode = await OpenCode.create({ plugins: [plugin] })
+```
+
+Panggil `await opencode.plugin(plugin)` untuk mendaftarkan plugin lain setelah mulai.
+
+Lihat [dokumentasi plugin lengkap](/build/plugins/server) untuk hook plugin,
+transformasi, alat, dan konteks plugin lengkap.

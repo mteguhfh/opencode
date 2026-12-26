@@ -1,0 +1,396 @@
+---
+title: "ACP"
+description: "Gunakan OpenCode dengan klien Agent Client Protocol."
+---
+
+`opencode acp` menjalankan OpenCode sebagai agen [Agent Client Protocol](https://agentclientprotocol.com), sehingga Anda dapat memakainya
+dari klien ACP seperti Zed. Contoh ini menambahkan OpenCode ke Zed:
+
+```json title="~/.config/zed/settings.json"
+{
+  "agent_servers": {
+    "OpenCode": {
+      "command": "opencode",
+      "args": ["acp"]
+    }
+  }
+}
+```
+
+Klien ACP lain memakai perintah dan argumen `acp` yang sama, tetapi nama berkas konfigurasi dan field-nya bisa berbeda. Jika
+klien grafis tidak menemukan `opencode`, set `command` ke jalur absolut yang dicetak oleh `which opencode`.
+
+## Autentikasi
+
+OpenCode memakai kredensial penyedia yang sudah dimilikinya. Masuk dari terminal sebelum Anda memulai klien ACP:
+
+```bash
+opencode auth login
+```
+
+OpenCode menawarkan satu metode autentikasi, `opencode-login`. Secara bawaan ini adalah metode autentikasi agen. Permintaan `authenticate`
+hanya menerima metode itu dan tidak mengumpulkan kredensial. Jika sebuah prompt gagal karena penyedia memerlukan autentikasi,
+OpenCode mengembalikan error `auth_required` milik ACP.
+
+Jika klien menyetel `clientCapabilities.auth.terminal` ke `true`, metode autentikasi menjadi metode autentikasi terminal:
+
+```json
+{
+  "id": "opencode-login",
+  "name": "Login with opencode",
+  "description": "Run `opencode auth login` in the terminal",
+  "type": "terminal",
+  "args": ["--login"]
+}
+```
+
+Klien tidak boleh mengirim metode ini ke `authenticate`. Sebagai gantinya, klien menambahkan `--login` ke perintah yang memulai OpenCode,
+misalnya `opencode acp --login`, lalu menjalankannya di terminal. OpenCode menjalankan alur `opencode auth login` dan keluar.
+Status keluar 0 berarti login berhasil. Klien kemudian menyambung ulang dan mengirim `initialize` lagi.
+
+Jika klien menyetel `clientCapabilities._meta["terminal-auth"]` ke `true`, metode autentikasi menyertakan perintah login:
+
+```json
+{
+  "id": "opencode-login",
+  "name": "Login with opencode",
+  "description": "Run `opencode auth login` in the terminal",
+  "_meta": { "terminal-auth": { "command": "opencode", "args": ["auth", "login"], "label": "OpenCode Login" } }
+}
+```
+
+## Pemecahan masalah
+
+`opencode acp` menunggu pesan ACP di stdin, jadi tampak macet saat Anda menjalankannya langsung di terminal. Mulailah dari
+klien ACP.
+
+Jika klien melaporkan bahwa proses keluar atau menulis keluaran protokol yang tidak valid, tambahkan `--print-logs` sebelum `acp` di
+argumen klien. OpenCode lalu menulis log ACP dan log server privatnya ke stderr. Stdout hanya membawa pesan ACP.
+
+```bash
+opencode --print-logs acp
+```
+
+## Referensi protokol
+
+Bagian ini untuk penulis klien ACP. Bagian ini mencantumkan bagian ACP yang didukung OpenCode dan kunci `_meta` yang
+ditambahkan OpenCode. Klien yang tidak mengenali kunci ini dapat mengabaikannya.
+[Dokumentasi ACP](https://agentclientprotocol.com) mendefinisikan pesan-pesannya.
+
+### Transport
+
+Klien memulai `opencode acp` sebagai proses anak. Keduanya bertukar pesan JSON-RPC yang dipisahkan baris baru melalui stdin dan
+stdout, memakai versi protokol ACP 1.
+
+`opencode acp` memulai server OpenCode privat untuk kegunaannya sendiri. Server ini tidak terhubung ke layanan latar belakang bersama,
+dan tidak membuka port jaringan untuk ACP. Satu proses dapat melayani banyak sesi ACP. Proses keluar saat klien menutup
+stdin.
+
+### Kemampuan
+
+Respons `initialize` OpenCode menyertakan kemampuan agen berikut:
+
+```json
+{
+  "loadSession": true,
+  "mcpCapabilities": { "http": true, "sse": false },
+  "promptCapabilities": { "embeddedContext": true, "image": true },
+  "sessionCapabilities": {
+    "additionalDirectories": {},
+    "close": {},
+    "delete": {},
+    "fork": {},
+    "list": {},
+    "resume": {}
+  }
+}
+```
+
+OpenCode membaca kemampuan klien berikut:
+
+| Kemampuan                              | Efek                                                           |
+| -------------------------------------- | -------------------------------------------------------------- |
+| `auth.terminal` disetel ke `true`      | Metode autentikasi adalah [metode autentikasi terminal](#authentication). |
+| `elicitation.form`                     | OpenCode bertanya dengan [pertanyaan](#questions) berbentuk formulir. |
+| `session.compaction`                   | OpenCode melaporkan [perangkuman](#compaction) dengan pembaruan ACP. |
+| `_meta["terminal-auth"]` disetel ke `true` | Metode autentikasi menyertakan [perintah login](#authentication). |
+
+### Sesi
+
+Klien menyetel direktori kerja saat membuat sesi. OpenCode memakai konfigurasi direktori itu,
+termasuk model, agen, perintah, keahlian, instruksi, plugin, dan server MCP-nya.
+
+- `cwd` harus berupa jalur absolut. OpenCode menolak `cwd` relatif dengan error invalid params.
+- `session/load` memutar ulang pesan tersimpan. `session/resume` dan `session/fork` tidak memutarnya ulang.
+- Untuk memuat, melanjutkan, atau mencabangkan sesi, klien harus mengirim direktori sesi itu sebagai `cwd`, atau direktori lain di
+  proyek yang sama, misalnya checkout utama dari sesi yang pindah ke worktree. OpenCode menolak `cwd` lain
+  dengan error invalid params yang `data.directory`-nya adalah direktori sesi.
+- `session/list` mengembalikan hingga 100 sesi per halaman. Perintah ini menerima filter `cwd` dan `cursor`. Setiap sesi subagen
+  membawa `_meta["opencode/child-session"]` dengan `id`, `parentID`, dan `title`.
+- Saat OpenCode mengganti nama sesi, misalnya setelah membuat judul, OpenCode mengirim `session_info_update` dengan `title`
+  baru.
+- `session/close` menghentikan pekerjaan aktif dan melepaskan sesi dari proses ACP. OpenCode menyimpan sesi
+  yang sudah tersimpan.
+- `session/delete` mengakhiri prompt aktif seperti `session/cancel`, lalu menghapus sesi. Menghapus sesi yang
+  tidak ada tetap berhasil.
+- Satu sesi menjalankan satu prompt dalam satu waktu. OpenCode mengembalikan error untuk `session/prompt` kedua saat prompt pertama
+  masih aktif.
+- Jika sebuah prompt gagal, error-nya memuat `errorName` kegagalan itu di `data`, serta `status` dan `retryAfterMs` saat
+  penyedia mengirimkannya.
+
+### Pembatalan
+
+`session/cancel` mengakhiri prompt aktif dengan `stopReason: "cancelled"`. `$/cancel_request` untuk permintaan prompt juga
+melakukan hal yang sama. OpenCode menolak permintaan izin yang tertunda. OpenCode melaporkan panggilan alat yang tidak selesai setelah pembatalan sebagai
+`failed`.
+
+### Direktori tambahan
+
+Klien dapat mengirim `additionalDirectories` pada `session/new`, `session/load`, `session/resume`, dan `session/fork`:
+
+```json
+{ "cwd": "/work/app", "additionalDirectories": ["/work/shared"], "mcpServers": [] }
+```
+
+- Setiap entri harus berupa jalur absolut tanpa `*` atau `?`.
+- OpenCode mengizinkan akses direktori eksternal di dalam setiap root. Aturan izin baca, edit, dan shell tetap berlaku.
+- Daftar pada setiap permintaan menggantikan daftar sebelumnya milik sesi, seperti yang
+  ditetapkan oleh [additional directories RFD](https://agentclientprotocol.com/rfds/additional-directories).
+- OpenCode menyimpan izin tersebut pada sesi, sehingga izin itu juga berlaku saat klien OpenCode lain memakai sesi tersebut. Sesi anak
+  menyalin izin itu saat OpenCode membuatnya.
+
+`session/list` mengembalikan daftar tersimpan setiap sesi di `additionalDirectories`.
+
+### Opsi konfigurasi
+
+Sesi baru memakai model dan agen utama bawaan direktori. Respons untuk `session/new`, `session/load`,
+`session/resume`, dan `session/fork` menyertakan opsi konfigurasi berikut:
+
+| ID       | Kategori        | Nilai                                                                        |
+| -------- | --------------- | ----------------------------------------------------------------------------- |
+| `model`  | `model`         | Model yang diaktifkan sebagai `provider/model`. Sufiks `/variant` juga menyetel effort. |
+| `effort` | `thought_level` | Varian model dan `default`. Hanya ada untuk model dengan varian.    |
+| `mode`   | `mode`          | Agen utama yang terlihat.                                                       |
+
+Setiap opsi `model` dinamai sesuai nama tampilan penyedianya dan nama modelnya, misalnya
+`Anthropic / Claude Sonnet 5.5`. `session/set_config_option` menerima nilai string:
+
+```json
+{ "sessionId": "ses_123", "configId": "model", "value": "anthropic/claude-sonnet-5-5" }
+```
+
+`session/set_mode` juga menyetel agen. OpenCode mengirim `config_option_update` saat model atau agen yang tersedia
+berubah. OpenCode juga mengirimnya saat klien lain mengubah model atau agen sesi.
+
+### Konten prompt
+
+Prompt dapat berisi teks, gambar, sumber daya tertanam, dan tautan sumber daya. OpenCode mengabaikan blok audio. OpenCode menangani
+blok lain seperti ini:
+
+| Blok                                                 | Yang dilakukan OpenCode                                                                     |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `text`                                                | Mengirimnya ke model.                                                                 |
+| `text` dengan audience hanya `assistant`              | Mengirimnya ke model sebagai konteks terpisah, di luar pesan pengguna.                 |
+| `text` dengan audience hanya `user`                   | Mengeluarkannya dari input model.                                                    |
+| `image` dengan `data`                                 | Melampirkannya ke prompt.                                                             |
+| `image` dengan hanya `uri`                            | Menanganinya sebagai tautan sumber daya.                                                         |
+| `resource` dengan `text`                              | Menyisipkan teks setelah jalur atau URI sumber daya.                                     |
+| `resource` dengan `blob`                              | Melampirkannya. Tanpa `mimeType`, menyimpulkannya dari nama berkas URI.                 |
+| `resource_link` ke URI `file:`                        | Melampirkan berkas. Mengirim tautan Markdown sebagai gantinya jika berkas hilang atau tidak dapat dibaca. |
+| `resource_link` ke URI `zed://` dengan query `path`   | Melampirkan berkas di `path`.                                                           |
+| `resource_link` ke URI lain                           | Mengirim tautan Markdown seperti `[spec](https://example.com/spec.md)`.                   |
+
+Audience berasal dari `annotations` blok tersebut. OpenCode menolak blok `image` yang tidak memiliki `data` maupun `uri`.
+Blok ini hanya konteks untuk model:
+
+```json
+{ "type": "text", "text": "Open file: src/app.ts", "annotations": { "audience": ["assistant"] } }
+```
+
+### Perintah
+
+Setelah `session/new`, `session/load`, `session/resume`, atau `session/fork`, OpenCode mengirim `available_commands_update`
+dengan perintah direktori, perintah bawaan `compact`, dan keahlian direktori. OpenCode mengirim pembaruan lain
+saat perintah atau keahlian berubah.
+
+```json
+{
+  "sessionUpdate": "available_commands_update",
+  "availableCommands": [{ "name": "compact", "description": "Compact the session" }]
+}
+```
+
+Jika sebuah prompt dimulai dengan `/` dan nama perintah yang tersedia, OpenCode menjalankan perintah itu dengan sisa teks
+sebagai argumen. Jika prompt dimulai dengan `/` dan ID keahlian, OpenCode mengirim prompt dengan keahlian itu terlampir. OpenCode mengirim
+teks lain yang dimulai dengan `/` sebagai prompt biasa. `/compact` menjalankan [perangkuman](/compaction). Keahlian
+yang ID-nya cocok dengan sebuah perintah tidak dicantumkan.
+
+Jika sebuah perintah gagal, prompt gagal dengan pesan perintah itu sendiri, misalnya cara penggunaannya, dan `data.service` disetel ke
+`command`.
+
+### Server MCP
+
+Klien dapat mengirim server MCP stdio dan HTTP pada `session/new`, `session/load`, `session/resume`, dan `session/fork`.
+OpenCode menambahkannya ke direktori sesi selama proses `opencode acp` berjalan, sehingga sesi lain di
+direktori itu dapat memakainya. Jika OpenCode memunggah direktori yang menganggur, OpenCode menambahkannya lagi sebelum prompt berikutnya dari sesi.
+OpenCode meneruskan header HTTP dan tidak memakai OAuth untuk server ini. OpenCode tidak
+mengiklankan MCP melalui SSE, dan tidak mendukung MCP melalui ACP.
+
+| Kasus                             | Perilaku                                                           |
+| -------------------------------- | ------------------------------------------------------------------ |
+| Nama sama dengan server yang dikonfigurasi | Server dari klien menggantikan server yang dikonfigurasi di direktori itu. |
+| [Kebijakan](/policies)            | Aturan `integration.use` tetap berlaku.                               |
+
+```json
+{ "type": "http", "name": "docs", "url": "https://mcp.example.com", "headers": [] }
+```
+
+### Izin
+
+Permintaan izin menawarkan tiga opsi:
+
+```json
+[
+  { "optionId": "once", "kind": "allow_once", "name": "Allow once" },
+  { "optionId": "always", "kind": "allow_always", "name": "Always allow" },
+  { "optionId": "reject", "kind": "reject_once", "name": "Reject" }
+]
+```
+
+Saat sebuah permintaan mengubah berkas, OpenCode menyertakan konten `diff` jika dapat membuat pratinjau perubahan tersebut.
+
+### Pertanyaan
+
+Jika klien mengiklankan `elicitation.form`, OpenCode bertanya dengan `elicitation/create` dalam mode formulir. Permintaan
+menyertakan `toolCallId` saat OpenCode mengirim panggilan alat itu sebagai `session/update` untuk sesi ini.
+
+```json
+{
+  "mode": "form",
+  "sessionId": "ses_123",
+  "toolCallId": "call_1",
+  "message": "Which package manager?",
+  "requestedSchema": {
+    "type": "object",
+    "properties": { "pm": { "type": "string", "oneOf": [{ "const": "bun", "title": "Bun" }] } },
+    "required": ["pm"]
+  }
+}
+```
+
+- OpenCode tidak pernah mengirim formulir yang mungkin mengumpulkan rahasia. Pertanyaan yang berbunyi seperti itu, misalnya "Which API token should I
+  use?", tetap dikirim, tanpa jawaban yang diketik.
+- Jika sebuah field menerima jawaban ketikan di samping opsinya, skema menambahkan properti string opsional `<key>_custom`.
+  Untuk pilihan tunggal, jawaban khusus yang tidak kosong menggantikan opsi yang dipilih. Untuk pilihan ganda, OpenCode menambahkannya
+  ke opsi yang dipilih.
+- Jika pengguna menolak atau membatalkan formulir, OpenCode membatalkan pertanyaan.
+
+Jika OpenCode tidak dapat menampilkan pertanyaan, OpenCode membatalkan pertanyaan itu dan memberi tahu model untuk melanjutkan tanpa jawaban.
+
+### Perangkuman
+
+Jika klien mengiklankan `session.compaction`, OpenCode melaporkan perangkuman dengan pembaruan `compaction_update` dan
+`compaction_summary_chunk` dari RFD [session compaction](https://agentclientprotocol.com/rfds/session-compaction) milik ACP,
+yang masih dalam tahap Preview. Saat klien memuat sesi, OpenCode memutar ulang setiap perangkuman yang selesai atau gagal sebagai satu
+pembaruan.
+
+```json
+{
+  "sessionUpdate": "compaction_update",
+  "compactionId": "msg_123",
+  "status": "completed",
+  "summary": [{ "type": "text", "text": "..." }]
+}
+```
+
+Klien lain menerima [penanda perangkuman](#compaction-marker) sebagai gantinya. Demikian juga perangkuman sesi anak.
+
+### Penggunaan
+
+Respons prompt menyertakan `usage` dari RFD [end-turn usage](https://agentclientprotocol.com/rfds/end-turn-token-usage),
+yang merupakan draf. `usage` menjumlahkan panggilan model prompt dalam sesi ini. Ini tidak mencakup sesi anak.
+
+```json
+{ "stopReason": "end_turn", "usage": { "inputTokens": 1200, "outputTokens": 340, "totalTokens": 1540 }, "_meta": {} }
+```
+
+Sebelum respons, OpenCode mengirim `usage_update` dari
+RFD [session usage](https://agentclientprotocol.com/rfds/session-usage). OpenCode hanya mengirimnya jika prompt memakai token dan
+OpenCode mengetahui ukuran konteks model. `cost` adalah total biaya sesi dan sesi anaknya dalam USD.
+
+```json
+{ "sessionUpdate": "usage_update", "used": 1540, "size": 200000, "cost": { "amount": 0.012, "currency": "USD" } }
+```
+
+### Sesi anak
+
+Selama prompt berjalan, OpenCode mengirim pembaruan dari sesi anaknya sebagai notifikasi `session/update` pada sesi
+prompt. Setiap pembaruan membawa `_meta["opencode/child-session"]`. OpenCode memberi awalan pada ID panggilan alat dengan
+`<childSessionId>:`. OpenCode memberi awalan pada judul panggilan alat dengan judul sesi anak jika sesi anak memilikinya.
+
+```json
+{
+  "sessionUpdate": "tool_call",
+  "toolCallId": "ses_child:call_1",
+  "title": "Explore the codebase: src/app.ts",
+  "_meta": {
+    "opencode/child-session": { "id": "ses_child", "parentID": "ses_123", "depth": 1, "title": "Explore the codebase" }
+  }
+}
+```
+
+| Field      | Tipe     | Deskripsi                                                                            |
+| ---------- | -------- | -------------------------------------------------------------------------------------- |
+| `id`       | `string` | ID sesi anak.                                                                |
+| `parentID` | `string` | ID sesi induk dari sesi anak.                                          |
+| `depth`    | `number` | 1 untuk anak dari sesi prompt, 2 untuk anak dari sesi anak itu, dan seterusnya. |
+| `title`    | `string` | Judul sesi anak. OpenCode menghilangkannya saat sesi anak tidak punya judul.      |
+
+Permintaan izin dari sesi anak membawa kunci yang sama pada `toolCall._meta`. Setelah prompt berakhir, OpenCode berhenti
+mengirim pembaruan sesi anak. Permintaan izin dan pertanyaan dari sesi anak tetap sampai ke klien.
+
+### Status percobaan ulang
+
+Saat panggilan model gagal dan OpenCode menjadwalkan percobaan ulang, OpenCode mengirim `session_info_update` dengan `_meta["opencode/retry"]`.
+Saat percobaan ulang dimulai, OpenCode mengirim `"opencode/retry": null`. Hapus status percobaan ulang apa pun saat respons prompt tiba.
+
+```json
+{
+  "sessionUpdate": "session_info_update",
+  "_meta": {
+    "opencode/retry": {
+      "attempt": 1,
+      "nextRetryAt": "2026-10-02T12:00:05.000Z",
+      "error": { "type": "provider.rate-limit", "message": "Rate limit exceeded", "status": 429 }
+    }
+  }
+}
+```
+
+| Field         | Tipe     | Deskripsi                                                                                |
+| ------------- | -------- | ------------------------------------------------------------------------------------------ |
+| `attempt`     | `number` | Nomor percobaan ulang.                                                                  |
+| `nextRetryAt` | `string` | Waktu percobaan berikutnya, dalam format ISO 8601.                                          |
+| `error`       | `object` | Memiliki `type` dan `message`. Juga memiliki `status` dan `response.body` jika penyedia mengirimkannya. |
+
+### Penanda perangkuman
+
+Jika klien tidak mengiklankan `session.compaction`, OpenCode melaporkan kemajuan perangkuman sebagai `session_info_update` dengan
+`_meta["opencode/compaction"]`. OpenCode selalu memakai penanda untuk perangkuman sesi anak.
+
+```json
+{
+  "sessionUpdate": "session_info_update",
+  "_meta": { "opencode/compaction": { "status": "started", "messageId": "msg_123", "reason": "auto" } }
+}
+```
+
+| Field       | Tipe     | Deskripsi                                                                          |
+| ----------- | -------- | ------------------------------------------------------------------------------------ |
+| `status`    | `string` | `started`, `completed`, atau `failed`. Perangkuman yang dibatalkan bernilai `failed`.             |
+| `messageId` | `string` | Memasangkan awal perangkuman dengan akhirnya. Perlakukan sebagai kunci buram.                  |
+| `reason`    | `string` | `auto` atau `manual`.                                                                  |
+| `error`     | `object` | Ada saat `status` bernilai `failed`. Bentuknya sama dengan `error` pada [percobaan ulang](#retry-status). |
+
+Penanda tidak menyertakan ringkasan. Perangkuman otomatis dapat gagal tanpa penanda `started`. Saat klien
+memuat sesi, OpenCode memutar ulang setiap perangkuman yang selesai atau gagal sebagai satu penanda.

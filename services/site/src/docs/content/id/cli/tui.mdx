@@ -1,0 +1,106 @@
+---
+title: "TUI"
+description: "Mulai sesi dan gunakan alur kerja sehari-hari di antarmuka terminal."
+---
+
+Jalankan OpenCode dari proyek Anda, ketik permintaan, dan tekan **Enter**.
+
+```bash
+cd ~/code/my-project
+opencode
+```
+
+```text
+Explain how authentication works in this project
+```
+
+Tekan **Shift+Enter**, **Ctrl+Enter**, **Alt+Enter**, atau **Ctrl+J** untuk baris baru. Saat OpenCode sedang bekerja, **Enter** mengarahkan sesi aktif; tekan **Ctrl+X**, lalu **Enter** untuk mengantrekan prompt.
+
+## Proyek dan direktori
+
+Direktori tempat Anda memulai OpenCode adalah tempat OpenCode mencari berkas dan menjalankan perintah shell. Direktori dalam repositori Git
+yang sama, termasuk worktree-nya, termasuk satu proyek. Direktori tanpa kontrol versi adalah proyek tersendiri.
+
+Berikan direktori untuk memulai di proyek lain:
+
+```bash
+opencode ~/code/another-project
+```
+
+Tekan **Ctrl+O** untuk membuka sesi dan proyek terbaru. Tekan **Right** pada proyek untuk mencantumkan worktree-nya, dan
+**Ctrl+N** di sana untuk membuat yang baru.
+
+## Konteks
+
+Ketik `@` untuk mencari berkas, lalu pilih untuk melampirkan berkas itu ke prompt. Terus mengetik setelah `@` untuk mempersempit hasil.
+
+```text
+Review @src/auth.ts for error handling problems
+```
+
+Anda dapat menyertakan nomor baris atau rentang setelah jalur.
+
+```text
+Explain @src/auth.ts#20-45
+```
+
+## Shell
+
+Ketik `!` di awal prompt kosong untuk masuk mode shell. Masukkan perintah dan tekan **Enter**; tekan **Esc** untuk keluar dari mode shell tanpa menjalankan perintah.
+
+```text
+!git status
+```
+
+Perintah shell berjalan di direktori kerja sesi dan outputnya tetap tersimpan di sesi.
+
+## Perintah
+
+Ketik `/` untuk mencantumkan perintah garis miring. Lanjutkan mengetik untuk memfilter daftar, lalu tekan **Enter** untuk menjalankan perintah yang dipilih.
+
+```text
+/models
+```
+
+Perintah umum meliputi `/new`, `/sessions`, `/models`, `/agents`, `/undo`, `/redo`, dan `/editor`. Tekan **Ctrl+P** untuk membuka palet perintah bagi setiap aksi yang tersedia di tampilan saat ini.
+
+Beberapa rilis stabil menyertakan sorotan rilis. Setelah Anda memperbarui ke rilis tersebut, OpenCode menampilkannya sekali di layar beranda, dan `/highlights` membuka kembali dialognya. Build tanpa sorotan akan menghilangkan perintah tersebut. Atur `"highlights": false` di [`cli.json`](/cli/config#alerts) untuk menonaktifkan pembukaan otomatis; perintahnya tetap berfungsi secara manual bila tersedia.
+
+## Pertanyaan sampingan
+
+Jalankan `/btw <question>` untuk mengajukan pertanyaan singkat tentang percakapan sejauh ini. Jawabannya memakai konteks sesi dan model saat ini tetapi tidak ditambahkan ke percakapan, sehingga tidak memengaruhi prompt berikutnya. Indikator `/btw` tampil di footer prompt saat berjalan, dan jawabannya terbuka dalam dialog; tekan **C** untuk menyalinnya.
+
+```text
+/btw why did the test in step 2 fail?
+```
+
+## Model
+
+Tekan **Ctrl+X**, lalu **M** untuk memilih model, atau jalankan `/models`. Tekan **F2** untuk berpindah melalui model yang baru-baru ini digunakan.
+
+Tekan **Ctrl+X**, lalu **A** untuk memilih agen, atau jalankan `/agents`. Tekan **Shift+Tab** untuk berpindah agen.
+
+## Sesi
+
+Setiap sesi adalah percakapan terpisah dengan riwayat dan direktorinya sendiri. Jalankan `/new` atau tekan **Ctrl+X**, lalu **N** untuk memulai sesi bagi tugas terpisah; sesi sebelumnya tetap tersedia. Sesi baru dimulai di direktori tempat Anda menjalankan OpenCode, atau di direktori sesi saat ini bila [`session.new_location`](/cli/config#sessions) diatur ke `inherit`.
+
+Tekan **Ctrl+X**, lalu **L** atau jalankan `/sessions` untuk kembali ke sesi yang ada. Dalam daftar tersebut, **Ctrl+A** beralih antara sesi di direktori saat ini dan sesi di semua proyek. **Ctrl+O** membuka sesi dan proyek terbaru sekaligus.
+
+Tab diaktifkan secara default. Gunakan **Ctrl+Tab** dan **Ctrl+Shift+Tab** untuk berpindah antar-tab, **Ctrl+X** lalu **W** untuk menutup tab, dan **Ctrl+Shift+T** untuk membuka kembali tab terakhir yang ditutup.
+
+## Riwayat
+
+Tekan **Ctrl+X**, lalu **U**, atau jalankan `/undo`, untuk mengembalikan pesan pengguna terbaru dan pekerjaan yang mengikutinya. Prompt yang dikembalikan muncul lagi di kolom input agar Anda dapat menyuntingnya.
+
+Tekan **Ctrl+X**, lalu **R**, atau jalankan `/redo`, untuk memulihkan pekerjaan yang dikembalikan. Mengirim prompt baru justru menerima pengembalian tersebut dan melanjutkan dari titik itu.
+
+## Editor
+
+Atur `VISUAL` atau `EDITOR`, lalu tekan **Ctrl+X**, lalu **E**, atau jalankan `/editor`, untuk menyunting prompt saat ini di editor tersebut. Simpan dan keluar untuk mengembalikan teks ke kolom input, lalu tekan **Enter** untuk mengirimnya.
+
+```bash
+export EDITOR="nvim"
+opencode
+```
+
+Tombol leader adalah **Ctrl+X** secara default. Lihat [Pintasan tombol](/cli/keybinds) untuk mengubah pintasan ini.

@@ -1,0 +1,96 @@
+---
+title: "Dasar-dasar"
+description: "Buat, beralih, ganti nama, dan hapus ruang kerja OpenCode Console, serta pahami peran anggota."
+---
+
+Ruang kerja menampung semua hal di [Console](https://opencode.ai/console): anggota, kredit, anggaran, penyedia,
+kebijakan, dan akun layanan. Penggunaan dan penagihan dilacak per ruang kerja.
+
+Ruang kerja dapat memiliki satu anggota saja. Anda dapat menggunakan kredit, [penyedia Anda sendiri](/console/providers), anggaran, dan [Go](/console/go) secara mandiri,
+serta [mengundang anggota](/console/members) hanya saat Anda memerlukannya.
+
+## Ruang kerja pertama Anda
+
+Console membuat ruang kerja bernama **Personal** saat Anda mendaftar, dengan Anda sebagai pemilik dan satu-satunya anggota. Jika Anda mendaftar
+melalui undangan, Anda bergabung dengan ruang kerja yang mengundang sebagai gantinya dan ruang kerja Personal tidak dibuat.
+
+## Buat ruang kerja
+
+1. Buka menu ruang kerja di bagian atas bilah samping.
+2. Klik **Create a team…**.
+3. Masukkan **Team name** dan klik **Create**.
+
+Anda menjadi pemilik ruang kerja baru.
+
+## Beralih ruang kerja
+
+Pilih ruang kerja lain dari menu ruang kerja. Console mempertahankan Anda di halaman yang sama jika halaman itu tersedia.
+Misalnya, beralih dari **Team › Members** membuka daftar anggota ruang kerja lain.
+
+Undangan tertunda muncul di bagian atas menu yang sama. Lihat [Anggota](/console/members#accept-an-invitation).
+
+## Hubungkan OpenCode
+
+Jalankan `/connect` di OpenCode dan pilih ruang kerja di browser. OpenCode kemudian menggunakan model, kebijakan, dan anggaran ruang kerja tersebut.
+
+```text
+/connect
+```
+
+Jalankan `/connect` lagi untuk mengalihkan OpenCode ke ruang kerja lain. [Kebijakan](/policies#console) ruang kerja diganti
+dengan kebijakan ruang kerja baru, dan dihapus saat Anda memutuskan koneksi.
+
+## Peran
+
+Setiap orang memiliki satu peran. Undangan secara default memakai **Member**.
+
+| Peran  | Dapat melakukan                                                                                                      |
+| ------ | -------------------------------------------------------------------------------------------------------------------- |
+| Member | Menggunakan OpenCode, melihat penggunaan, log, dan anggaran mereka sendiri.                                          |
+| Admin  | Semua yang dapat dilakukan anggota, ditambah mengelola anggota, penagihan, anggaran, penyedia, kebijakan, akun layanan, dan pengaturan. |
+| Owner  | Semua yang dapat dilakukan admin, ditambah mengelola SSO dan sinkronisasi direktori, memberikan peran Owner, dan menghapus ruang kerja. |
+
+- Buka **Usage › My usage** untuk pengeluaran Anda sendiri. Jika itu satu-satunya halaman di grup, pilih **Usage** langsung.
+- Buka **Logs › Requests** untuk permintaan individual atau **Logs › Batches** untuk [tugas batch](/console/api/batches).
+- **Usage › Leaderboard** muncul untuk anggota saat ruang kerja membagikannya kepada mereka.
+- Di [Go Teams](/console/go), anggota dapat memeriksa batas mereka sendiri di bawah **Go subscription**.
+- Pemilik dan admin dapat meninjau perubahan ruang kerja di **Logs › Audit**.
+
+### Aturan peran
+
+- Ruang kerja dapat memiliki beberapa pemilik, dan selalu menyimpan setidaknya satu.
+- Anda tidak dapat memberikan peran yang lebih tinggi dari peran Anda sendiri, jadi hanya pemilik yang dapat menjadikan seseorang pemilik.
+- Anda tidak dapat mengubah peran Anda sendiri.
+
+### Alihkan kepemilikan
+
+1. Sebagai pemilik, buka **Team › Members** dan atur peran pemilik baru ke **Owner**.
+2. Minta pemilik baru mengubah peran Anda ke **Admin** atau **Member**.
+
+## Hapus ruang kerja
+
+Hanya pemilik yang dapat menghapus ruang kerja, dan hanya jika mereka menjadi anggota setidaknya satu ruang kerja lain.
+
+1. Buka **Settings › Workspace** dan klik **Delete workspace**.
+2. Tinjau apa yang akan dihapus. Jika diminta, klik **Continue** dan ketik nama ruang kerja.
+3. Klik **Delete workspace** untuk mengonfirmasi.
+
+Penghapusan bersifat langsung dan tidak dapat dibatalkan:
+
+- Anggota kehilangan akses saat itu juga.
+- Semua kunci API akun layanan dan undangan tertunda dicabut.
+- Isi ulang otomatis berhenti.
+- Langganan Go yang aktif berakhir.
+- Sisa saldo kredit apa pun hangus.
+
+<Callout type="warning">Penghapusan diblokir saat pembayaran sedang diproses. Coba lagi dalam beberapa menit.</Callout>
+
+## Tinggalkan ruang kerja
+
+1. Buka **Account** dari bilah samping. Pemilik dan admin menemukannya di bawah **Settings › Account**.
+2. Di bawah **Connected workspaces**, klik **Leave** di samping ruang kerja.
+3. Konfirmasi dengan **Leave workspace**.
+
+Pemilik terakhir tidak dapat keluar; jadikan anggota lain pemilik terlebih dahulu. Di ruang kerja dengan SSO atau sinkronisasi direktori, penyedia
+identitas Anda mengelola keanggotaan, jadi Anda tidak dapat keluar dari Console. Untuk bergabung kembali setelah keluar, minta undangan
+baru.

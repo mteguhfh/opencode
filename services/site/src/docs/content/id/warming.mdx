@@ -1,0 +1,201 @@
+---
+title: "Pemanasan"
+description: "Kirim permintaan berkala agar cache prompt penyedia dalam sesi tidak kedaluwarsa saat Anda berjeda di antara prompt."
+---
+
+Pemanasan sesi mengirim permintaan model berkala untuk mempertahankan cache prompt di sisi penyedia atau status berumur
+pendek lainnya saat Anda berjeda di antara prompt. Fitur ini nonaktif secara default.
+
+Aktifkan pemanasan di [berkas konfigurasi OpenCode](/config) mana pun:
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "warming": true,
+}
+```
+
+Dengan konfigurasi ini, OpenCode memanaskan sesi yang baru aktif tepat sebelum cache promptnya kedaluwarsa: pada 90%
+dari [`cache.ttl`](/models#cache-lifetime) model, atau setiap empat menit jika model tidak memilikinya. Ini berlanjut
+hingga 30 menit berlalu sejak permintaan non-pemanasan terakhir.
+
+## Opsi
+
+Gunakan bentuk objek untuk mengubah prompt pemanasan, interval idle, atau jendela aktif:
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "warming": {
+    "prompt": "Do not perform any work. Reply with exactly: OK",
+    "interval": "5 minutes",
+    "duration": "1 hour",
+  },
+}
+```
+
+| Bidang | Default | Tujuan |
+| --- | --- | --- |
+| `prompt` | Instruksi keep-alive | Ditambahkan sebagai pesan pengguna sementara untuk setiap permintaan pemanasan. Default meminta model tidak melakukan pekerjaan, tidak memakai alat, dan membalas dengan `OK`. |
+| `interval` | `"auto"` | Waktu idle sebelum permintaan pemanasan berikutnya. `"auto"` memakai 90% dari `cache.ttl` model, atau empat menit jika tidak ada. |
+| `duration` | `"30 minutes"` | Jendela pemanasan diukur dari permintaan model non-pemanasan terakhir. |
+
+Bidang objek yang dihilangkan tetap memakai defaultnya. Contohnya, ini hanya mengubah interval:
+
+```jsonc title="opencode.jsonc"
+{
+  "warming": {
+    "interval": "2 minutes",
+  },
+}
+```
+
+## Interval otomatis
+
+Secara default, `interval` bernilai `"auto"`, yang memanaskan tepat sebelum cache prompt setiap model kedaluwarsa.
+OpenCode memakai 90% dari pengaturan [`cache.ttl`](/models#cache-lifetime) model, jadi cache `"5m"` dipanaskan setiap
+4,5 menit. Model tanpa `cache.ttl` dipanaskan setiap empat menit.
+
+```jsonc title="opencode.jsonc"
+{
+  "warming": { "duration": "2 hours" },
+  "providers": {
+    "anthropic": { "settings": { "cache": { "ttl": "1h" } } },
+  },
+}
+```
+
+Cache yang bertahan lebih lama dari `duration`, seperti `"1h"` dengan default 30 menit, tidak dipanaskan karena memang
+melewati jendela pemanasan. OpenCode mencatat ini sekali per sesi. Naikkan `duration` untuk memanaskannya.
+
+## Per penyedia dan model
+
+Atur `settings.cache.warming` pada penyedia atau model untuk memanaskan hanya sesinya, atau memberinya waktu sendiri.
+Nilainya sama dengan `warming` di tingkat atas, kecuali `prompt`, dan menimpanya. Pengaturan model menimpa pengaturan
+penyedia.
+
+```jsonc title="opencode.jsonc"
+{
+  "providers": {
+    "anthropic": {
+      "settings": { "cache": { "ttl": "5m", "warming": true } },
+      "models": {
+        "claude-haiku-5-5": { "settings": { "cache": { "warming": false } } },
+      },
+    },
+  },
+}
+```
+
+Di sini sesi Anthropic dipanaskan setiap 4,5 menit, kecuali pada Claude Haiku 5.5, dan penyedia lain tidak dipanaskan.
+Bidang yang tidak ada dalam bentuk objek diambil dari `warming` tingkat atas, lalu dari default. Pengaturan yang tidak
+valid mencatat peringatan dan kembali ke `warming` tingkat atas.
+
+## Durasi
+
+`interval` dan `duration` menerima string durasi. Keduanya harus menghasilkan nilai terhingga yang lebih besar dari nol,
+dan `interval` harus lebih pendek dari `duration`; jika tidak, OpenCode melewati pemanasan dan mencatat peringatan.
+
+```jsonc title="opencode.jsonc"
+{
+  "warming": {
+    "interval": "30 seconds",
+    "duration": "1 hour",
+  },
+}
+```
+
+## Waktu
+
+Pemanasan dimulai setelah permintaan model non-pemanasan di sesi tingkat atas. Sesi subagen dan sesi yang diarsipkan
+tidak dipanaskan, dan mengarsipkan sesi menghentikan loop pemanasannya. Setiap interval dihitung dari saat permintaan
+terakhir atau permintaan pemanasan dikirim, bukan dari saat responsnya selesai, karena masa hidup cache penyedia
+dimulai saat permintaan mencapainya. Permintaan pemanasan tidak memperpanjang jendela aktif.
+
+```text
+00:00  normal model request sent
+00:01  response finishes
+00:04  warming request
+00:08  warming request
+00:30  warming stops
+```
+
+Aktivitas model non-pemanasan baru apa pun, termasuk perangkuman, menyetel ulang kedua timer. Interval eksplisit yang
+sama dengan atau lebih panjang dari durasi ditolak dengan peringatan, dan interval `"auto"` selama itu melewati
+pemanasan karena cache melewati jendela.
+
+```text
+00:00  normal model request
+00:20  normal model request; window restarts
+00:24  warming request
+00:50  warming stops
+```
+
+OpenCode tidak pernah mengirim permintaan pemanasan saat permintaan model, termasuk perangkuman, sedang berjalan. Jika
+masih berjalan ketika interval tiba, pemanasan menunggunya selesai lalu langsung mengirim, selama cache dari permintaan
+itu belum kedaluwarsa. Jika sudah kedaluwarsa, pemanasan berhenti sampai permintaan normal berikutnya.
+
+```text
+00:00  normal model request sent
+00:04  interval due; request still running
+00:04:30  response finishes; warming request
+00:08:30  warming request
+```
+
+## Permintaan
+
+Permintaan pemanasan memakai model, agen, instruksi, dan konteks percakapan sesi saat ini. OpenCode menambahkan prompt
+yang dikonfigurasi secara sementara, melakukan satu panggilan model, dan membuang responsnya.
+
+```text
+[current session context]
+[transient user message: keep-alive prompt]
+→ one model response, discarded
+```
+
+Permintaan ini tidak menerima input, tidak menambahkan pesan ke riwayat, dan tidak mengubah status sesi yang persisten.
+OpenCode tidak mengirim panggilan alat lokal atau melanjutkan loop alat; prompt default juga memberi tahu model untuk
+tidak memakai alat.
+
+## Kegagalan
+
+Kegagalan pemanasan dicatat tanpa menggagalkan atau mengubah sesi. OpenCode menunggu hingga interval berikutnya sebelum
+mencoba lagi, sementara jendela aktif awal terus menghitung mundur.
+
+```text
+00:04  warming request fails; session is unchanged
+00:08  next warming attempt
+```
+
+Permintaan pemanasan yang meleset dari cache, membaca lebih sedikit daripada yang ditulisnya, menghentikan pemanasan
+untuk sesi itu sampai permintaan non-pemanasan berikutnya. Penyedia yang tidak melaporkan penggunaan cache tidak pernah
+dianggap meleset.
+
+```text
+00:04  warming request misses the cache; warming stops
+00:10  normal model request; warming resumes
+00:14  warming request
+```
+
+## Biaya
+
+Permintaan pemanasan adalah permintaan penyedia yang nyata. Permintaan ini dapat memakai token, menimbulkan biaya,
+dihitung terhadap batas laju, dan gagal seperti permintaan model lainnya.
+
+- Interval yang lebih pendek meningkatkan volume permintaan.
+- Durasi yang lebih panjang memungkinkan lebih banyak permintaan pemanasan.
+- Aktifkan pemanasan hanya jika manfaatnya di sisi penyedia sepadan dengan penggunaan tambahan.
+
+Contohnya, pada model tanpa `cache.ttl`, default mengizinkan hingga tujuh percobaan pemanasan selama satu jendela 30
+menit tanpa gangguan: pada menit ke-4, 8, 12, 16, 20, 24, dan 28.
+
+## Menonaktifkan
+
+Atur `warming` ke `false` untuk menonaktifkannya secara eksplisit. Menghilangkan bidang ini juga membuat pemanasan
+tetap nonaktif.
+
+```jsonc title="opencode.jsonc"
+{
+  "warming": false,
+}
+```

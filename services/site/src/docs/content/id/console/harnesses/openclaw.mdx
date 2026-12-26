@@ -1,0 +1,92 @@
+---
+title: "OpenClaw"
+description: "Gunakan model Console dan Go dari OpenClaw."
+---
+
+[OpenClaw](https://openclaw.ai) menyertakan penyedia OpenCode untuk pay-as-you-go dan Go. OpenClaw memilih API yang tepat untuk setiap
+model berbayar atau model Go dan mengirim ID sesi dengan setiap permintaan Go. Model obrolan tingkat gratis memerlukan OpenCode dan mengembalikan HTTP
+`403` dari OpenClaw.
+
+<Callout>
+  [Console CLI](/console/harnesses#console-cli) menyiapkan OpenClaw dengan satu perintah, termasuk kebijakan ruang kerja,
+  server MCP, keahlian, dan instruksi. Jalankan `npx @opencode/console setup openclaw`, lalu `openclaw gateway
+  restart`. Langkah di bawah ini menyiapkannya secara manual.
+</Callout>
+
+| Penyedia      | Paket         | Prefiks model     |
+| ------------- | ------------- | ----------------- |
+| `opencode`    | Pay-as-you-go | `opencode/...`    |
+| `opencode-go` | Go            | `opencode-go/...` |
+
+Penyedia Go sudah termasuk dalam OpenClaw. Penyedia pay-as-you-go adalah plugin; instal jika `openclaw models list`
+tidak menampilkannya.
+
+```bash
+openclaw plugins install @openclaw/opencode-provider
+```
+
+## Masuk
+
+Masuk dari peramban alih-alih menempelkan kunci. Fitur ini memerlukan OpenClaw 2026.11.7 atau lebih baru.
+
+```bash
+openclaw models auth login --provider opencode-go --method oauth
+```
+
+Buka tautan yang dicetak OpenClaw, konfirmasi kode di Console, dan pilih ruang kerja dengan langganan [Go](/console/go).
+OpenClaw menyimpan dan menyegarkan proses masuk sendiri.
+
+Setiap penyedia masuk secara terpisah. Masuk ke `opencode` juga untuk model pay-as-you-go.
+
+```bash
+openclaw models auth login --provider opencode --method oauth
+```
+
+Anda juga dapat memilih **OpenCode Go (browser sign-in)** selama `openclaw onboard`, dengan `/login` di chat, atau dari
+**Settings › Models › Add account**.
+
+## Menggunakan kunci API
+
+Kedua penyedia membaca kunci yang sama dari `OPENCODE_API_KEY`. Buat [kunci API pribadi](/console/harnesses#get-an-api-key)
+dan teruskan ke onboarding.
+
+```bash
+openclaw onboard --opencode-go-api-key "$OPENCODE_API_KEY"
+```
+
+Atau setel di `~/.openclaw/openclaw.json`.
+
+```json5 title="~/.openclaw/openclaw.json"
+{
+  env: { vars: { OPENCODE_API_KEY: "oc_sk_..." } },
+  agents: { defaults: { model: { primary: "opencode-go/kimi-k3" } } },
+}
+```
+
+Kunci dari ruang kerja tanpa Go tetap menampilkan model Go, tetapi permintaan ke model tersebut gagal hingga ruang kerja berlangganan.
+
+## Model
+
+Pilih model sebagai `<provider>/<model-id>`, memakai ID dari tabel [Console](/console/models#endpoints) atau
+[Go](/console/go#endpoints). OpenClaw membaca daftar model dari Console, jadi model baru muncul tanpa pembaruan.
+
+```bash
+openclaw models list --provider opencode-go
+```
+
+Setel model default untuk agen Anda.
+
+```bash
+openclaw config set agents.defaults.model.primary "opencode-go/kimi-k3"
+```
+
+## Console MCP
+
+Tambahkan server [Console MCP](/console/harnesses#console-mcp) dengan OAuth, lalu masuk dari peramban. Di OpenClaw
+2026.12.1 dan lebih baru, `openclaw mcp login` berjalan saat Gateway berjalan (di rilis lama, hentikan Gateway terlebih dahulu
+dan mulai lagi sesudahnya, atau masuk dari **Settings › MCP**).
+
+```bash
+openclaw mcp set opencode-console '{"url":"https://opencode.ai/console/mcp","transport":"streamable-http","auth":"oauth"}'
+openclaw mcp login opencode-console
+```

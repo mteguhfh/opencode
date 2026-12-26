@@ -1,0 +1,530 @@
+---
+title: "API Manajemen"
+description: "Kelola anggota, tag, peran, dan undangan ruang kerja dari skrip dan agen melalui API Console v2."
+---
+
+API Manajemen memungkinkan skrip dan agen mengelola ruang kerja: anggota, tag, peran, dan undangannya. Setiap permintaan
+berupa JSON melalui HTTPS di `https://opencode.ai/console/api/v2/...` dan diautentikasi dengan kunci API.
+
+Endpoint API Console lainnya di `openapi.json` memiliki halamannya sendiri:
+[Kebijakan anggaran](/console/api/budget-policies) untuk batas pengeluaran, [Ekspor penggunaan](/console/api/usage-export) untuk penggunaan harian,
+dan [Model](/console/api/models) untuk katalog model.
+
+Panggil `GET /api/v2/me` terlebih dahulu. Ini berfungsi dengan kunci valid apa pun, dan melaporkan atas nama siapa kunci itu bertindak serta apa yang boleh dilakukannya.
+
+```bash
+curl --fail-with-body "https://opencode.ai/console/api/v2/me" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+## Endpoint
+
+| Metode   | Jalur                             | Cakupan yang diperlukan | Fungsinya                                                                     |
+| -------- | --------------------------------- | --------------------- | ----------------------------------------------------------------------------- |
+| `GET`    | `/api/v2/me`                      | Kunci valid apa pun   | [Memeriksa kredensial](#inspect-the-credential), perannya, dan cakupannya.      |
+| `GET`    | `/api/v2/members`                 | `members:read`        | [Mencantumkan anggota](#list-members), tersaring dan berhalaman.               |
+| `GET`    | `/api/v2/members/{id}`            | `members:read`        | [Membaca satu anggota](#read-one-member).                                      |
+| `PUT`    | `/api/v2/members/{id}/tags`       | `members:tags:write`  | [Mengganti tag anggota](#replace-a-members-tags).                              |
+| `PUT`    | `/api/v2/members/{id}/role`       | `members:roles:write` | [Mengubah peran anggota](#change-a-members-role).                              |
+| `DELETE` | `/api/v2/members/{id}`            | `members:write`       | [Menghapus anggota](#remove-a-member).                                         |
+| `GET`    | `/api/v2/tags`                    | `members:read`        | [Mencantumkan tag](#list-tags) beserta sumber dan jumlah anggotanya.            |
+| `PUT`    | `/api/v2/tags/{slug}`             | `members:tags:write`  | [Mengganti nama tag](#rename-a-tag).                                           |
+| `GET`    | `/api/v2/invitations`             | `members:read`        | [Mencantumkan undangan](#list-invitations), tersaring dan berhalaman.           |
+| `POST`   | `/api/v2/invitations`             | `members:write`       | [Mengundang seseorang](#invite-someone).                                       |
+| `POST`   | `/api/v2/invitations/{id}/resend` | `members:write`       | [Mengirim ulang undangan](#resend-an-invitation).                              |
+| `DELETE` | `/api/v2/invitations/{id}`        | `members:write`       | [Mencabut undangan](#revoke-an-invitation).                                    |
+
+## Penemuan
+
+Tiga URL publik menjelaskan API ini, dan tidak ada yang memerlukan kunci:
+
+| URL                                               | Yang dikembalikan                                                                                                                                     |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `https://opencode.ai/console/api/v2`              | Indeks JSON dari setiap endpoint yang dapat dijangkau kunci, beserta `access` dan `conditional_access`-nya, serta `links` deployment.                |
+| `https://opencode.ai/console/api/v2/llms.txt`     | Referensi agen: setiap endpoint, cakupannya, dan kode kesalahan, dalam Markdown. Berkas yang sama dilayani di `https://opencode.ai/console/llms.txt`. |
+| `https://opencode.ai/console/api/v2/openapi.json` | Dokumen OpenAPI 3.1: operasi yang sama sebagai spesifikasi yang dapat dibaca mesin.                                                                   |
+
+Indeks mencantumkan `group`, `method`, `path`, dan `summary` setiap endpoint, serta apa yang harus dimiliki kunci di `access`:
+`any_key`, `all_access_key`, atau `{ "any_of": ["members:read"] }`. Operasi yang memerlukan cakupan hanya pada sebagian
+permintaan membawa `conditional_access`, daftar aturan `{ when, requires }`. Dokumen OpenAPI menulis keduanya
+sebagai `x-required-access` dan `x-conditional-access`.
+
+Nilai respons yang himpunannya dapat bertambah, seperti `code` pada kesalahan atau `role` pada undangan, adalah string terbuka dengan nilai
+rilis ini di `x-known-values`, sehingga klien yang dihasilkan menerima nilai yang ditambahkan rilis berikutnya. Body permintaan dan
+parameter tetap memakai enum tertutup.
+
+Setiap respons di bawah `/console/api/v2` juga membawa header `Link` yang menyebut kedua dokumen:
+
+```text
+Link: <https://opencode.ai/console/api/v2/openapi.json>; rel="service-desc", <https://opencode.ai/console/api/v2/llms.txt>; rel="describedby"
+```
+
+Jalur yang tidak cocok dengan endpoint mana pun mengembalikan `404 not_found`, dan `hint`-nya menyebut URL tersebut.
+
+## Autentikasi
+
+Kirim [kunci API](/console/api#api-keys) sebagai token bearer. Kunci mengelola ruang kerja tempat kunci itu dibuat.
+
+```text
+Authorization: Bearer oc_sk_...
+```
+
+Setiap cakupan adalah baris di editor kunci, di bawah **Workspace management**. Kunci yang hanya membaca memerlukan **Members and
+invitations › Read**:
+
+```text
+Permissions: Custom
+Members and invitations: Read
+```
+
+Pembacaan anggota, tag, dan undangan memerlukan `members:read`, yang dimiliki setiap kunci **Full access** dan **Read only**.
+Ketiga penulisan bersifat opt-in: **Full access** tidak menyertakan `members:write`, `members:tags:write`, dan
+`members:roles:write`. Kunci yang menulis memerlukan **Custom** dengan baris-baris itu diberikan. **Member groups** dan **Member
+roles** adalah baris terpisah dari **Members and invitations**, jadi kunci yang dapat memberi tag orang tidak dapat mengundang atau menghapus mereka
+tanpa baris tersebut juga.
+
+Siapa yang diwakili kunci sama pentingnya dengan cakupannya. Kunci pribadi bertindak sebagai anggota yang memilikinya. Kunci akun layanan
+bertindak sebagai akun layanannya, yang memiliki peran admin yang dipersempit ke cakupan kunci tersebut. Hanya pemilik dan admin yang mengelola
+orang: anggota biasa tidak dapat memberikan cakupan ini, jadi permintaan manajemen dari kunci mereka mengembalikan `403 missing_scope`.
+Kunci yang dibuat sebelum anggotanya diturunkan perannya mempertahankan cakupannya tetapi mengembalikan `403 insufficient_role`.
+
+## Memeriksa kredensial
+
+`GET https://opencode.ai/console/api/v2/me` mengembalikan ruang kerja, kredensial, `effective_role`-nya, `permissions`-nya,
+`scopes` persis yang dimilikinya, dan tempat deployment ini melayani dokumen API. Kunci valid apa pun dapat memanggilnya,
+apa pun cakupannya.
+
+```bash
+curl --fail-with-body "https://opencode.ai/console/api/v2/me" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+```json
+{
+  "workspace": { "id": "org_01JD8Z4Q2W7N3K5M6P9R0S1T2V", "name": "Acme Inc." },
+  "credential": {
+    "kind": "service_key",
+    "service_account": { "id": "svcacct_01JD8Z4Q2W7N3K5M6P9R0S1T2V", "name": "CI Pipeline" },
+    "key_id": "sk_01JD8Z4Q2W7N3K5M6P9R0S1T2V",
+    "key_prefix": "oc_sk_1a2b3c4d5e6f",
+    "expires_at": null
+  },
+  "effective_role": "admin",
+  "permissions": "restricted",
+  "scopes": ["members:read", "members:write"],
+  "links": {
+    "index": "https://opencode.ai/console/api/v2",
+    "llms": "https://opencode.ai/console/api/v2/llms.txt",
+    "openapi": "https://opencode.ai/console/api/v2/openapi.json"
+  }
+}
+```
+
+| Field            | Arti                                                                                                                                                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace`      | `id` ruang kerja dan `name` yang ditampilkan Console.                                                                                                                             |
+| `credential`     | `kind` adalah `service_key`, `personal_key`, atau `session`. Kunci layanan menyebut akun layanannya; kunci pribadi atau sesi menyebut anggotanya.                                        |
+| `effective_role` | Peran yang dijalankan kredensial: `admin` untuk akun layanan, peran anggota itu sendiri untuk lainnya.                                                                           |
+| `permissions`    | Preset kunci: `all` adalah **Full access**, `read` adalah **Read only**, dan `restricted` adalah **Custom** atau **Models only**. Nilainya `null` untuk sesi browser, yang tidak membawa kunci. |
+| `scopes`         | Setiap cakupan yang boleh dipakai kredensial, yang diselesaikan dari preset dan cakupan yang dicantumkan.                                                                         |
+| `links`          | URL `index`, `llms`, dan `openapi` untuk deployment ini.                                                                                                                          |
+
+Sesi browser melaporkan `scopes: []` dan bertindak dengan seluruh `effective_role`-nya. Cakupan kunci adalah batas atasnya,
+bukan pemberian: setiap panggilan tetap memerlukan cakupan endpoint-nya dan peran yang mengizinkannya.
+
+`credential.key_prefix` selalu berupa string, tidak pernah `null`.
+
+## Anggota
+
+Pemilik dan admin mengelola orang. Setiap respons anggota membawa `tags`, seluruh daftar tag anggota tersebut, dan `managed_tags`,
+subset `tags` yang diberikan oleh grup direktori ruang kerja. Penulisan manual tidak dapat menghapus tag terkelola, sehingga tag itu
+tetap ada di `tags`.
+
+### Mencantumkan anggota
+
+`GET https://opencode.ai/console/api/v2/members` mengembalikan satu halaman anggota, diurutkan berdasarkan ID. Ini memerlukan `members:read`.
+
+```bash
+curl --fail-with-body "https://opencode.ai/console/api/v2/members?role=member&tag=design&limit=50" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+| Parameter | Wajib | Nilai                                                                                                    |
+| --------- | -------- | -------------------------------------------------------------------------------------------------------- |
+| `email`   | Tidak    | Alamat email yang persis, tidak peka huruf besar-kecil, hingga 320 karakter.                             |
+| `search`  | Tidak    | Bagian dari alamat email atau nama yang ditampilkan ruang kerja, hingga 320 karakter.                    |
+| `tag`     | Tidak    | Anggota dengan salah satu tag ini. Ulangi parameter, seperti `tag=design&tag=platform`, untuk mencocokkan beberapa. |
+| `role`    | Tidak    | `owner`, `admin`, atau `member`.                                                                         |
+| `status`  | Tidak    | `active`, atau `disabled` setelah penyedia identitas mencabut penyediaannya.                             |
+| `limit`   | Tidak    | Anggota per halaman, 1 hingga 100. Defaultnya 50.                                                        |
+| `cursor`  | Tidak    | `next_cursor` dari halaman sebelumnya. Hilangkan untuk halaman pertama.                                  |
+
+```json
+{
+  "items": [
+    {
+      "id": "user_01JC2X7Y8Z9A0B1C2D3E4F5G6H",
+      "email": "ada@example.com",
+      "name": "Ada Lovelace",
+      "role": "member",
+      "status": "active",
+      "tags": ["design", "platform-team", "okta-design"],
+      "managed_tags": ["okta-design"],
+      "joined_at": "2026-01-14T09:12:00.000Z"
+    }
+  ],
+  "total": 128,
+  "next_cursor": "djE6dXNlcl8wMUpDMlg3WThaOUEwQjFDMkQzRTRGNUc2SA"
+}
+```
+
+`total` menghitung setiap anggota yang cocok dengan filter, sedangkan `next_cursor` hanya mempersempit halaman. Kembalikan `next_cursor` tanpa diubah; nilainya opaque, dan kursor yang tidak diterbitkan endpoint ini mengembalikan `400 invalid_input`. Saat `next_cursor` bernilai
+`null`, tidak ada halaman berikutnya.
+
+### Membaca satu anggota
+
+`GET https://opencode.ai/console/api/v2/members/{id}` mengembalikan satu anggota dengan field yang tidak disertakan daftar. Ini memerlukan
+`members:read`.
+
+```bash
+curl --fail-with-body "https://opencode.ai/console/api/v2/members/user_01JC2X7Y8Z9A0B1C2D3E4F5G6H" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+```json
+{
+  "id": "user_01JC2X7Y8Z9A0B1C2D3E4F5G6H",
+  "email": "ada@example.com",
+  "name": "Ada Lovelace",
+  "role": "member",
+  "status": "active",
+  "tags": ["design", "platform-team", "okta-design"],
+  "managed_tags": ["okta-design"],
+  "joined_at": "2026-01-14T09:12:00.000Z",
+  "last_active_at": "2026-12-09T18:41:06.000Z",
+  "sign_in": { "kind": "sso", "provider": "Okta" },
+  "directory_managed": true,
+  "team_keys_created": 2
+}
+```
+
+| Field               | Arti                                                                                                                                                                                                           |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `last_active_at`    | Yang lebih baru antara permintaan alat terakhir mereka dan penggunaan terbaru mereka, atau `null` saat keduanya tidak tercatat.                                                                                 |
+| `sign_in`           | Cara mereka masuk: `kind` adalah `sso`, `oauth`, `password`, `passkey`, atau `unknown`, dan `provider` menyebut penyedia identitas atau `null` saat tidak ada. Seluruh field bernilai `null` saat tidak ada yang tercatat. |
+| `directory_managed` | Apakah direktori ruang kerja menyediakan mereka, yang memungkinkannya menonaktifkan mereka dan memberikan tag mereka.                                                                                          |
+| `team_keys_created` | Berapa banyak kunci akun layanan aktif yang mereka buat. Menghapus mereka dapat mempertahankan kunci itu atau mencabutnya.                                                                                      |
+
+ID yang tidak ada di ruang kerja mengembalikan `404 member_not_found`.
+
+### Mengganti tag anggota
+
+`PUT https://opencode.ai/console/api/v2/members/{id}/tags` mengganti tag manual anggota dengan daftar yang Anda kirim dan
+mengembalikan anggota yang diperbarui. Ini memerlukan `members:tags:write`.
+
+```bash
+curl --fail-with-body --request PUT "https://opencode.ai/console/api/v2/members/user_01JC2X7Y8Z9A0B1C2D3E4F5G6H/tags" \
+  --header "Authorization: Bearer oc_sk_..." \
+  --header "Content-Type: application/json" \
+  --data '{"tags":["design","platform","okta-design"],"expected_tags":["design","platform-team","okta-design"]}'
+```
+
+- Daftar mengganti setiap tag manual, jadi hilangkan tag untuk menghapusnya. Tag terkelola tetap ada di `tags` apakah Anda mengirimnya atau
+  tidak, karena penulisan manual tidak dapat menghapusnya.
+- Kirim `expected_tags` untuk menolak penulisan saat tag berubah sejak Anda membacanya. Nilainya harus cocok dengan array
+  `tags` lengkap anggota, termasuk `managed_tags`, atau permintaan mengembalikan `409 tags_conflict` dengan `details.current_tags`
+  berisi tag saat ini, sehingga Anda dapat menggabungkan dan mencoba lagi.
+- Tag terdiri dari 1 hingga 32 karakter huruf kecil, angka, `_`, dan `-`, dimulai dengan huruf atau angka. Anggota
+  dapat membawa hingga 200 tag, tanpa duplikat.
+- Anda dapat mengubah tag pemilik, tetapi tidak peran atau keanggotaan pemilik.
+
+### Mengubah peran anggota
+
+`PUT https://opencode.ai/console/api/v2/members/{id}/role` menetapkan `admin` atau `member` dan mengembalikan anggota yang diperbarui.
+Ini memerlukan `members:roles:write`.
+
+```bash
+curl --fail-with-body --request PUT "https://opencode.ai/console/api/v2/members/user_01JC2X7Y8Z9A0B1C2D3E4F5G6H/role" \
+  --header "Authorization: Bearer oc_sk_..." \
+  --header "Content-Type: application/json" \
+  --data '{"role":"admin"}'
+```
+
+Mengirim `"role": "owner"` mengembalikan `400 invalid_input`, karena tidak ada kunci yang dapat menjadikan orang lain pemilik. Kunci juga tidak dapat mengubah
+peran pemilik, yang mengembalikan `403 owner_role_protected`. Aturan pemilik terakhir ruang kerja,
+`409 last_owner_protected`, berlaku untuk pemilik yang bekerja di Console, bukan untuk kunci.
+
+### Menghapus anggota
+
+`DELETE https://opencode.ai/console/api/v2/members/{id}` menghapus anggota dan mengembalikan `204 No Content`. Ini memerlukan
+`members:write`, dan menghapus `admin` juga memerlukan `members:roles:write`.
+
+```bash
+curl --fail-with-body --request DELETE "https://opencode.ai/console/api/v2/members/user_01JC2X7Y8Z9A0B1C2D3E4F5G6H?revoke_team_keys=true" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+| Parameter          | Wajib | Nilai                                                                                                 |
+| ------------------ | -------- | ----------------------------------------------------------------------------------------------------- |
+| `revoke_team_keys` | Tidak    | `true` untuk mencabut kunci akun layanan yang mereka buat, atau `false` untuk mempertahankannya. Defaultnya `false`. |
+
+Tidak ada kunci yang dapat menghapus pemilik, yang mengembalikan `403 owner_role_protected`. Kunci pribadi tidak dapat menghapus anggota yang memilikinya
+(`409 cannot_remove_self`). Menghapus admin tanpa `members:roles:write` mengembalikan `403 missing_scope`, dan
+`details.required_scope` menyebut cakupannya.
+
+## Tag
+
+Tag adalah label pada anggota. Kebijakan dan anggaran mencocokkan tag, sinkronisasi direktori menambahkan tag untuk setiap grup penyedia identitas,
+dan pemilik serta admin mengelola tag manual. Tag manual adalah tag yang disebut di Console atau ditetapkan melalui API ini.
+Di Console, buka **Team › Groups** untuk melihat grup yang diwakili tag ini. Di editor kunci, cari
+**Member groups** untuk memberikan `members:tags:write`.
+
+### Mencantumkan tag
+
+`GET https://opencode.ai/console/api/v2/tags` mengembalikan setiap tag yang dimiliki ruang kerja, diurutkan berdasarkan slug, beserta nama tampilannya,
+sumbernya, dan berapa banyak anggota yang membawanya. Ini memerlukan `members:read`.
+
+```bash
+curl --fail-with-body "https://opencode.ai/console/api/v2/tags" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+```json
+{
+  "items": [
+    { "slug": "design", "name": "Design", "source": "manual", "member_count": 12 },
+    { "slug": "okta-design", "name": "Design (Okta)", "source": "directory", "member_count": 4 }
+  ],
+  "total": 2,
+  "next_cursor": null
+}
+```
+
+Daftar dibaca dalam satu halaman, jadi `next_cursor` selalu `null`. `source` adalah `manual` untuk tag yang diberi nama dengan tangan di Console
+atau melalui API ini, atau `directory` untuk tag yang diberikan grup direktori.
+
+### Mengganti nama tag
+
+`PUT https://opencode.ai/console/api/v2/tags/{slug}` menetapkan nama tampilan yang dilihat anggota untuk tag manual dan mengembalikannya
+beserta jumlah anggotanya. Ini memerlukan `members:tags:write`.
+
+```bash
+curl --fail-with-body --request PUT "https://opencode.ai/console/api/v2/tags/design" \
+  --header "Authorization: Bearer oc_sk_..." \
+  --header "Content-Type: application/json" \
+  --data '{"name":"Design Ops"}'
+```
+
+Tag dari grup direktori mengambil nama grup itu sendiri, jadi mengganti namanya mengembalikan `409 directory_managed_tag`. Slug yang tidak dikenal mengembalikan `404 tag_not_found`. Nama dipangkas dan paling banyak 64 karakter.
+
+## Undangan
+
+Undangan adalah satu baris per ruang kerja dan alamat, yang menyimpan peran dan tag yang dipakai orang tersebut saat bergabung. Undangan kedaluwarsa tujuh
+hari setelah dikirim. Pemilik dan admin mengelola undangan.
+
+### Mencantumkan undangan
+
+`GET https://opencode.ai/console/api/v2/invitations` mengembalikan satu halaman undangan, diurutkan berdasarkan ID menurun. Ini
+memerlukan `members:read`.
+
+```bash
+curl --fail-with-body "https://opencode.ai/console/api/v2/invitations?status=pending&limit=50" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+| Parameter | Wajib | Nilai                                                                                           |
+| --------- | -------- | ----------------------------------------------------------------------------------------------- |
+| `status`  | Tidak    | `pending` untuk undangan tertunda (default), `expired` untuk yang kedaluwarsa, atau `all` untuk keduanya. |
+| `email`   | Tidak    | Alamat email yang persis, tidak peka huruf besar-kecil, hingga 320 karakter.                     |
+| `limit`   | Tidak    | Undangan per halaman, 1 hingga 100. Defaultnya 50.                                               |
+| `cursor`  | Tidak    | `next_cursor` dari halaman sebelumnya. Hilangkan untuk halaman pertama.                            |
+
+```json
+{
+  "items": [
+    {
+      "id": "inv_01JEH3N8Q4R5S6T7V8W9X0Y1Z2",
+      "email": "grace@example.com",
+      "role": "member",
+      "tags": ["design"],
+      "status": "pending",
+      "send_count": 1,
+      "sent_at": "2026-12-10T10:00:00.000Z",
+      "expires_at": "2026-12-17T10:00:00.000Z"
+    }
+  ],
+  "total": 1,
+  "next_cursor": null
+}
+```
+
+`id` undangan bersifat opaque dan selalu dimulai dengan `inv_`. Jangan menguraikannya. Undangan yang diterima dan dicabut
+tidak pernah dicantumkan, apa pun filter statusnya, dan `all` menambahkan undangan kedaluwarsa ke undangan tertunda. `sent_at` adalah saat
+alamat terakhir dikirimi email, jadi pengiriman ulang memindahkannya tanpa memindahkan posisi undangan di daftar. Undangan yang
+memberikan peran `owner` terbaca sebagai `role: "owner"`, sehingga pemanggil yang mencantumkannya dapat melihat mengapa mengirim ulang atau mencabutnya
+mengembalikan `403 owner_role_protected`. Item tidak menyertakan `email_delivery`, karena emailnya sudah terkirim.
+
+### Mengundang seseorang
+
+`POST https://opencode.ai/console/api/v2/invitations` membuat undangan dan mengembalikan `201 Created` beserta undangan itu. Ini
+memerlukan `members:write`. Mengundang `admin` juga memerlukan `members:roles:write`, dan mengirim `tags` juga memerlukan
+`members:tags:write`.
+
+```bash
+curl --fail-with-body --request POST "https://opencode.ai/console/api/v2/invitations" \
+  --header "Authorization: Bearer oc_sk_..." \
+  --header "Content-Type: application/json" \
+  --data '{"email":"grace@example.com","role":"member","tags":["design"]}'
+```
+
+| Field   | Wajib | Nilai                                             |
+| ------- | -------- | ------------------------------------------------- |
+| `email` | Ya       | Alamat yang diundang, hingga 320 karakter.        |
+| `role`  | Tidak    | `admin` atau `member`. Defaultnya `member`.       |
+| `tags`  | Tidak    | Tag yang dipakai orang tersebut saat bergabung. Defaultnya tidak ada. |
+
+Responsnya adalah undangan tersebut, ditambah `email_delivery`:
+
+```json
+{
+  "id": "inv_01JEH3N8Q4R5S6T7V8W9X0Y1Z2",
+  "email": "grace@example.com",
+  "role": "member",
+  "tags": ["design"],
+  "status": "pending",
+  "send_count": 1,
+  "sent_at": "2026-12-10T10:00:00.000Z",
+  "expires_at": "2026-12-17T10:00:00.000Z",
+  "email_delivery": "sent"
+}
+```
+
+`email_delivery` adalah `sent` saat email terkirim, atau `failed` saat penyedia menolaknya. Undangan tetap berlaku dalam kedua kasus, dan pengiriman ulang mencoba mengirim email lagi.
+
+Alamat tanpa undangan, undangan yang kedaluwarsa, atau yang dicabut akan diundang: peran dan tag yang Anda kirim disimpan,
+kedaluwarsa ditetapkan tujuh hari dari sekarang, dan satu email dikirim. Alamat dengan undangan tertunda mengembalikan
+`409 invitation_exists` dengan `details.invitation_id` dan tidak mengubah apa pun, serta tidak ada email yang dikirim. Kirim ulang undangan itu
+sebagai gantinya, atau cabut dulu untuk mengganti peran atau tagnya.
+
+Alamat yang sudah menjadi anggota mengembalikan `409 already_member` dengan `details.member_id`. Perbarui anggota itu
+alih-alih mengundang identitas kedua. Ruang kerja yang mencapai batas anggota dan undangan tertundanya mengembalikan
+`409 workspace_member_limit` dengan `details.limit`.
+
+### Mengirim ulang undangan
+
+`POST https://opencode.ai/console/api/v2/invitations/{id}/resend` mengirim email undangan lagi dan mengembalikan
+`200 OK` beserta undangannya. Ini memerlukan `members:write`.
+
+```bash
+curl --fail-with-body --request POST "https://opencode.ai/console/api/v2/invitations/inv_01JEH3N8Q4R5S6T7V8W9X0Y1Z2/resend" \
+  --header "Authorization: Bearer oc_sk_..." \
+  --header "Idempotency-Key: 4f6c1d2e-8a3b-4c5d-9e0f-1a2b3c4d5e6f"
+```
+
+Pengiriman ulang mempertahankan peran dan tag undangan yang ada, menyegarkan `expires_at` menjadi tujuh hari dari sekarang, menetapkan `sent_at`
+ke sekarang, dan menambahkan satu ke `send_count`. Ini tidak memerlukan `members:roles:write` atau `members:tags:write`, karena
+tidak mengubah keduanya. Responsnya adalah undangan seperti yang terbaca sekarang, dengan `email_delivery` yang menyatakan apakah email terkirim.
+
+```json
+{
+  "id": "inv_01JEH3N8Q4R5S6T7V8W9X0Y1Z2",
+  "email": "grace@example.com",
+  "role": "member",
+  "tags": ["design"],
+  "status": "pending",
+  "send_count": 2,
+  "sent_at": "2026-12-10T12:30:00.000Z",
+  "expires_at": "2026-12-17T12:30:00.000Z",
+  "email_delivery": "sent"
+}
+```
+
+Header opsional `Idempotency-Key` menerima 1 hingga 128 karakter. API menyimpan jawaban yang dikirim pengiriman ulang yang selesai
+selama 24 jam, jadi mengulangi kunci dalam jendela itu mengembalikan undangan tersebut tanpa mengirim email lain atau menghabiskan
+kuota lebih banyak. Permintaan kedua yang membawa kunci saat yang pertama masih mengirim mengembalikan
+`409 idempotency_in_progress`; tunggu yang pertama menjawab, lalu coba lagi dengan kunci yang sama. Kunci yang kosong atau
+lebih dari 128 karakter mengembalikan `400 invalid_input`.
+
+Undangan yang tidak dikenal atau dicabut mengembalikan `404 invitation_not_found`. Konflik berikut menghentikan pengiriman ulang:
+
+- `409 invitation_already_accepted`: alamat bergabung menggunakan undangan ini. `details.member_id` menyebut anggotanya
+  saat Console menemukannya.
+- `409 already_member`: alamat adalah anggota, tetapi bergabung tanpa undangan ini.
+- `409 workspace_member_limit`: ruang kerja tidak memiliki ruang tersisa. `details.limit` berisi batasnya.
+
+Undangan yang memberikan `owner`, yang tidak dapat dibuat oleh kunci mana pun, mengembalikan `403 owner_role_protected` dan tetap apa adanya.
+
+### Mencabut undangan
+
+`DELETE https://opencode.ai/console/api/v2/invitations/{id}` mencabut undangan yang tertunda atau kedaluwarsa dan mengembalikan
+`204 No Content`. Ini memerlukan `members:write`.
+
+```bash
+curl --fail-with-body --request DELETE "https://opencode.ai/console/api/v2/invitations/inv_01JEH3N8Q4R5S6T7V8W9X0Y1Z2" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+Alamat yang dicabut dapat diundang lagi, yang mengaktifkan kembali undangan yang sama dengan kedaluwarsa baru. Undangan yang tidak dikenal atau
+sudah dicabut mengembalikan `404 invitation_not_found`. Undangan yang sudah diterima alamat mengembalikan
+`409 invitation_already_accepted`; hapus anggotanya sebagai gantinya. Undangan yang memberikan `owner` mengembalikan
+`403 owner_role_protected` dan tetap apa adanya.
+
+## Batas
+
+- Permintaan dihitung terhadap batas API Console sebesar 300 permintaan per menit untuk setiap anggota atau akun layanan. Kunci API pribadi
+  dihitung terhadap anggota yang memilikinya, dan kunci akun layanan terhadap akun layanannya.
+- Ruang kerja tanpa metode pembayaran dan tanpa perjanjian penagihan mengirim paling banyak 25 email undangan dalam jendela 24 jam bergulir,
+  dihitung per ruang kerja dan per pengundang lintas ruang kerja. Pada salah satu batas, undangan dan pengiriman ulang mengembalikan
+  `429 invite_quota_exceeded` dengan header `Retry-After` dan `details.resets_at`, dan keduanya menyebut waktu persis saat ruang tersedia, bukan tengah malam UTC berikutnya.
+- `GET` dapat tertinggal sebentar dari penulisan yang baru Anda lakukan, jadi baca ulang sebelum mencoba lagi penulisan.
+
+## Kesalahan
+
+Setiap kegagalan mengembalikan envelope JSON yang sama:
+
+```json
+{
+  "error": {
+    "code": "tags_conflict",
+    "message": "The member's tags changed since expected_tags was read.",
+    "hint": "Re-read the member's current tags and retry with the updated expected_tags, or omit expected_tags to replace them.",
+    "details": { "current_tags": ["design", "platform"] }
+  }
+}
+```
+
+`code` stabil dan dapat dibaca mesin, `message` menyatakan apa yang terjadi, `hint` menyatakan cara memperbaiki permintaan, dan
+`details` membawa apa yang diperlukan untuk mencoba lagi. Bercabanglah berdasarkan `code`, dan abaikan kode serta field yang tidak Anda kenali agar penambahan
+di kemudian hari tidak merusak klien Anda.
+
+`/api/v1/models`, `/api/v2/usage/export`, dan endpoint anggaran mempertahankan format kesalahannya sendiri, kecuali
+`403 missing_scope`, yang dijawab setiap jalur publik dengan envelope ini.
+
+| Status | Kode                          | Arti                                                                                                                                               |
+| ------ | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | `invalid_input`               | Parameter, string kueri, atau body JSON tidak dapat didekode, atau nilainya di luar jangkauan.                                                     |
+| `400`  | `org_required`                | Permintaan memerlukan ruang kerja.                                                                                                                 |
+| `401`  | `unauthorized`                | Kredensial tidak ada atau tidak valid.                                                                                                             |
+| `401`  | `api_key_expired`             | Kunci kedaluwarsa.                                                                                                                                |
+| `403`  | `missing_scope`               | Kunci tidak memiliki cakupan endpoint, yang disebut `details.required_scope`.                                                                      |
+| `403`  | `insufficient_role`           | Peran pemanggil tidak dapat melakukan ini, seperti kunci anggota pada endpoint manajemen.                                                          |
+| `403`  | `forbidden`                   | Ruang kerja menolak permintaan.                                                                                                                    |
+| `403`  | `sso_required`                | Ruang kerja memberlakukan SSO, jadi pemanggil harus masuk melalui koneksi SSO-nya.                                                                 |
+| `403`  | `ip_not_allowed`              | Kunci akun layanan dipanggil dari luar daftar IP yang diizinkan.                                                                                  |
+| `403`  | `owner_role_protected`        | Permintaan mengubah peran atau keanggotaan pemilik, yang tidak dapat dilakukan kunci mana pun.                                                     |
+| `404`  | `member_not_found`            | Tidak ada anggota dengan ID itu di ruang kerja.                                                                                                    |
+| `404`  | `tag_not_found`               | Tidak ada tag dengan slug itu di ruang kerja.                                                                                                      |
+| `404`  | `invitation_not_found`        | Tidak ada undangan dengan ID itu, atau undangan sudah dicabut.                                                                                     |
+| `404`  | `not_found`                   | Jalur dan metode tidak cocok dengan endpoint.                                                                                                      |
+| `409`  | `tags_conflict`               | `expected_tags` tidak cocok dengan tag anggota saat ini, yang disimpan di `details.current_tags`.                                                  |
+| `409`  | `directory_managed_tag`       | Grup direktori memberikan tag, jadi namanya tidak dapat diubah.                                                                                    |
+| `409`  | `last_owner_protected`        | Perubahan akan membuat ruang kerja tanpa pemilik. Hanya sesi browser Console yang mengena ini.                                                     |
+| `409`  | `cannot_remove_self`          | Kunci pribadi mencoba menghapus anggota yang memilikinya.                                                                                          |
+| `409`  | `already_member`              | Alamat sudah menjadi anggota. `details.member_id` menyebutnya.                                                                                     |
+| `409`  | `invitation_exists`           | Undangan tertunda sudah ada. `details.invitation_id` menyebutnya.                                                                                  |
+| `409`  | `invitation_already_accepted` | Alamat bergabung menggunakan undangan ini. `details.member_id` menyebut anggotanya saat ditemukan.                                                |
+| `409`  | `workspace_member_limit`      | Ruang kerja mencapai batas anggota dan undangannya, yang disimpan di `details.limit`.                                                              |
+| `409`  | `idempotency_in_progress`     | Pengiriman ulang lain dengan `Idempotency-Key` ini masih mengirim. Coba lagi dengan kunci yang sama setelah selesai menjawab.                     |
+| `429`  | `rate_limited`                | Melebihi 300 permintaan per menit. Coba lagi setelah jumlah detik di `Retry-After`.                                                                |
+| `429`  | `invite_quota_exceeded`       | Ruang kerja atau pengundang memakai 25 email undangannya dalam jendela 24 jam bergulir. `details.resets_at` dan `Retry-After` menyebut kapan ruang tersedia. |
+| `503`  | `service_unavailable`         | Dependensi sedang mati untuk sementara. Coba lagi nanti.                                                                                           |

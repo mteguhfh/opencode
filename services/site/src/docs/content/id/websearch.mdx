@@ -1,0 +1,142 @@
+---
+title: "Pencarian web"
+description: "Biarkan OpenCode mencari di web dengan Exa, Firecrawl, Parallel, Perplexity, Tavily, TinyFish, atau paket Claude Anda, lalu pilih penyedia dan izin untuk pencarian."
+---
+
+Minta OpenCode mencari informasi terkini dan ia dapat mencari di web, membaca hasilnya, serta menyertakan tautan sumber
+dalam responsnya.
+
+```text
+Find the latest Bun release and summarize the changes.
+```
+
+Pencarian pertama meminta Anda mengizinkan pencarian web dan memilih penyedia. OpenCode mengingat pilihan Anda untuk
+sesi berikutnya.
+
+## Penyedia
+
+OpenCode menyertakan lima penyedia pencarian:
+
+| Penyedia | ID | Variabel lingkungan |
+| --- | --- | --- |
+| Exa | `exa` | `EXA_API_KEY` |
+| Firecrawl | `firecrawl` | `FIRECRAWL_API_KEY` |
+| Parallel | `parallel` | `PARALLEL_API_KEY` |
+| Tavily | `tavily` | `TAVILY_API_KEY` |
+| TinyFish | `tinyfish` | `TINYFISH_API_KEY` (opsional) |
+
+Hubungkan akun dari TUI dengan `/connect`, atau atur variabel lingkungan penyedia sebelum memulai OpenCode.
+
+```bash
+$ TAVILY_API_KEY=your-key opencode
+```
+
+### Claude Agent
+
+Saat [Claude Agent](/claude-agent) terhubung, ia juga menawarkan penyedia pencarian dengan ID `claude-agent`. Ia
+menjalankan WebSearch milik Claude Code, jadi pencarian dihitung ke paket Claude Anda dan tidak memerlukan kunci API
+pencarian. Semua model dapat memakainya, bukan hanya Claude.
+
+Untuk memakainya, pilih di `opencode.jsonc`:
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "websearch": {
+    "provider": "claude-agent",
+  },
+}
+```
+
+WebSearch mengembalikan konten halaman dalam bentuk terenkripsi, jadi model Claude harus menjalankan setiap pencarian.
+Haiku yang menjalankannya, dan ringkasan singkat hasilnya muncul lebih dulu, diikuti tautan. Pencarian memakai
+pengaturan koneksi penyedia Claude Agent dan akun yang terakhir dipakai obrolan Anda.
+
+### Perplexity
+
+Saat kunci API Perplexity terhubung, OpenCode juga menawarkan penyedia pencarian dengan ID `perplexity`.
+[Perplexity Search API](https://docs.perplexity.ai/docs/search/quickstart) memerlukan kunci API, jadi OpenCode
+mencantumkan penyedia ini hanya selama kunci terhubung.
+
+Hubungkan Perplexity dari TUI dengan `/connect`, atau atur `PERPLEXITY_API_KEY` sebelum memulai OpenCode. Kunci yang
+hanya disimpan di bawah Perplexity Agent tidak dipakai untuk pencarian.
+
+```bash
+$ PERPLEXITY_API_KEY=your-key opencode
+```
+
+Selama kunci terhubung, pemilihan acak dapat memilih Perplexity. Perplexity menagih setiap pencarian yang berhasil ke
+kunci yang terhubung.
+
+## Pemilihan
+
+Atur penyedia di `opencode.jsonc` untuk melewati prompt pemilihan.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "websearch": {
+    "provider": "tavily",
+  },
+}
+```
+
+Gunakan `"random"` untuk memilih penyedia yang tersedia secara otomatis. Setiap sesi terus memakai penyedia yang
+dipilihnya sampai penyedia itu melakukan failover.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "websearch": {
+    "provider": "random",
+  },
+}
+```
+
+## Batas
+
+Dengan pemilihan acak, pencarian yang mencapai batas laju, kuota atau batas paket yang habis, atau kesalahan yang
+dilaporkan layanan pencarian penyedia akan dicoba ulang dengan penyedia lain yang tersedia. Penyedia yang terkena batas
+laju menunggu periode `Retry-After`, atau 60 detik jika respons tidak mencantumkannya. Penyedia dengan kuota habis
+atau kesalahan yang dilaporkan menunggu 15 menit. Sesi terus memakai penyedia baru. Jika semua penyedia gagal,
+pencarian melaporkan kesalahan penyedia terakhir. Penyedia yang Anda pilih langsung tidak pernah melakukan failover.
+
+```text
+A provider returns HTTP 429
+→ that provider enters cooldown
+→ OpenCode retries with another provider
+```
+
+Jika semua penyedia sedang masa jeda, pencarian langsung gagal. Memindahkan sesi atau memulai ulang servernya menghapus
+penyedia yang diingatnya; masa jeda dibagi bersama oleh sesi di ruang kerja yang sama.
+
+## Izin
+
+Pencarian web memakai aksi izin `websearch` dan kueri pencarian sebagai resource. Tanyakan sebelum pencarian yang
+tidak diizinkan secara eksplisit.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    {
+      "action": "websearch",
+      "resource": "*",
+      "effect": "ask",
+    },
+  ],
+}
+```
+
+Lihat [Izin](/permissions) untuk urutan aturan dan pencocokan.
+
+## Nonaktifkan
+
+Atur `websearch` ke `false` untuk menghapus alat pencarian web dari permintaan model.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "websearch": false,
+}
+```

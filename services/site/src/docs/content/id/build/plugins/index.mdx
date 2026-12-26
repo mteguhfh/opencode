@@ -1,0 +1,120 @@
+---
+title: "Membangun plugin"
+description: "Bangun plugin OpenCode: satu paket dengan bagian server, bagian TUI, bagian GUI, atau kombinasi apa pun."
+---
+
+Plugin mengubah perilaku OpenCode dan menambah fitur baru. Plugin adalah satu paket dengan bagian server, bagian TUI, bagian GUI,
+atau kombinasi apa pun.
+
+```ts title=".opencode/plugins/example/index.ts"
+import { Plugin } from "@opencode/plugin"
+
+export default Plugin.define({
+  id: "example",
+  async setup(ctx) {
+    await ctx.storage.set("loaded", true)
+  },
+})
+```
+
+Migrasi plugin OpenCode 1 yang sudah ada? Ikuti [panduan migrasi plugin V1](/build/plugins/migrate-v1).
+
+## Bagian
+
+Setiap bagian adalah ekspor paket. SDK setiap bagian berasal dari satu dependensi `@opencode/plugin`.
+
+```json title="package.json"
+{
+  "name": "opencode-acme-plugin",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tui": "./src/tui.tsx",
+    "./gui-experimental": "./gui/plugin.toml",
+    "./rpc": "./src/rpc.ts"
+  },
+  "files": ["src", "gui"],
+  "dependencies": {
+    "@opencode/plugin": "latest"
+  }
+}
+```
+
+- **Server** (`.` atau `./server`) berjalan di server OpenCode dengan `@opencode/plugin`. Ini menambahkan alat, hook,
+  integrasi, perintah, dan agen. Lihat [Server](/build/plugins/server), atau [plugin Effect](/build/plugins/effect)
+  untuk API Effect.
+- **TUI** (`./tui`) berjalan di antarmuka terminal dengan `@opencode/plugin/tui`. Lihat [TUI](/build/plugins/cli).
+- **GUI** (`./gui-experimental`) adalah manifes `plugin.toml` dan sumber `.js`, `.jsx`, `.ts`, atau `.tsx` yang dimuat
+  OpenCode Desktop. Lihat [GUI](/build/plugins/gui).
+- **RPC** (`./rpc`) adalah kontrak bertipe yang diimplementasikan bagian server dan dipanggil oleh bagian lain serta klien. Lihat
+  [RPC](/build/plugins/rpc).
+
+`id` plugin berasal dari `Plugin.define` bagian servernya. Paket dengan bagian GUI dan tanpa bagian server mengambil
+nama paketnya (atau nama direktori lokalnya) sebagai `id`. Bagian TUI mendeklarasikan `id`-nya sendiri, dan bagian GUI mendeklarasikannya
+di `plugin.toml`.
+
+## Muat
+
+Plugin di bawah `.opencode/plugins/` dimuat otomatis, seperti contoh lokal di atas. Untuk memuat paket terbitan atau
+direktori plugin dari lokasi lain, tambahkan ke `plugins` di `opencode.json(c)`:
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    "opencode-acme-plugin",
+    "opencode-acme-plugin@1.2.0",
+    "@acme/opencode-plugin",
+    "./plugins/local",
+    "../shared/plugin",
+    "/absolute/path/plugin",
+    "file:///home/me/plugins/local",
+    {
+      "package": "@acme/opencode-plugin",
+      "options": {
+        "agent": "reviewer",
+        "strict": true,
+      },
+    },
+  ],
+}
+```
+
+- Satu entri memuat setiap bagian. TUI memuat bagian TUI dari plugin yang dimuat servernya, dan OpenCode Desktop memuat
+  bagian GUI plugin di `opencode.json(c)` proyek global atau lokal aktif Anda, dengan meminta konfirmasi terlebih dahulu.
+- Paket yang hanya memiliki bagian TUI dimasukkan ke [`cli.json`](/cli/plugins).
+- Direktori plugin lokal dengan `name` dan `exports` di `package.json` memuat bagian-bagiannya melalui keduanya, seperti paket
+  terbitan. Tanpanya, direktori memakai nama berkas di akarnya: `server` (atau `index`), `tui`, dan `rpc` dengan ekstensi `.ts`,
+  `.tsx`, atau `.js`, serta `plugin.toml` untuk bagian GUI.
+- Lihat [Konfigurasi plugin](/plugins) untuk opsi pemuatan dan konfigurasi lainnya.
+
+## Terbitkan
+
+Plugin terbitan adalah paket npm dengan `package.json` di atas. Bagian-bagiannya memakai ekspor default yang sama dengan plugin
+lokal.
+
+```bash
+npm publish
+```
+
+- Ekspor `./rpc` saat plugin lain dan klien harus mengimpor [kontrak RPC](/build/plugins/rpc) Anda tanpa memuat
+  implementasi Anda.
+- Sertakan folder GUI melalui `files`. Lihat [Paket](/build/plugins/gui#package).
+- Gunakan versi yang kompatibel dengan rilis OpenCode yang Anda targetkan, dan uji paket yang terinstal, bukan hanya salinan
+  yang ditautkan ke ruang kerja. Terbitkan pembaruan plugin yang kompatibel saat Anda mengadopsi kontrak API yang lebih baru.
+
+<CardGroup cols={2}>
+  <Card title="Server" href="/build/plugins/server">
+    Tambahkan alat, hook, integrasi, perintah, dan agen di server OpenCode.
+  </Card>
+  <Card title="TUI" href="/build/plugins/cli">
+    Tambahkan perintah, rute, slot, dan perender Markdown ke antarmuka terminal.
+  </Card>
+  <Card title="GUI" href="/build/plugins/gui">
+    Tambahkan panel, perintah, halaman pengaturan, dan integrasi native ke OpenCode Desktop.
+  </Card>
+  <Card title="RPC" href="/build/plugins/rpc">
+    Ekspos metode dan event bertipe dari bagian server ke bagian lain dan ke klien.
+  </Card>
+</CardGroup>

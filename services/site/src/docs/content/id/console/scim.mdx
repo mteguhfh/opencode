@@ -1,0 +1,97 @@
+---
+title: "Sinkronisasi direktori"
+description: "Tambahkan dan hapus anggota ruang kerja secara otomatis dari Okta, Microsoft Entra ID, atau penyedia identitas SCIM 2.0 mana pun."
+---
+
+Sinkronisasi direktori (SCIM 2.0) menambahkan orang ke ruang kerja saat Anda menetapkannya di penyedia identitas, dan mencabut
+aksesnya saat Anda membatalkan penugasan. Peran tetap dikelola di Console.
+
+```text
+https://opencode.ai/console/scim/v2
+```
+
+## Sebelum memulai
+
+- Siapkan [SSO](/console/sso) untuk ruang kerja.
+- [Verifikasi](/console/sso#verify-email-domains) setiap domain email yang dipakai orang Anda untuk masuk. Sinkronisasi direktori hanya menambahkan
+  orang pada domain terverifikasi; undang orang lain dari [Members](/console/members).
+
+## Buat token
+
+Hanya pemilik ruang kerja yang dapat menyiapkan sinkronisasi direktori atau membuat dan mencabut tokennya.
+
+1. Buka **Settings › Identity** dan klik **Set up directory sync**.
+2. Salin **SCIM base URL** dan token. Token hanya ditampilkan sekali, jadi simpan di pengelola rahasia.
+
+Penyedia identitas Anda mengirim token pada setiap permintaan.
+
+```text
+Authorization: Bearer <token>
+```
+
+## Hubungkan penyedia identitas
+
+### Okta
+
+1. Tambahkan aplikasi **SCIM 2.0 Test App (Header Auth)**.
+2. Atur base URL, lalu masukkan `Bearer ` diikuti token di **API Token**.
+3. Aktifkan **Create Users**, **Update User Attributes**, dan **Deactivate Users**. Biarkan **Import Groups** dan
+   sinkronisasi kata sandi nonaktif.
+
+### Microsoft Entra ID
+
+1. Di aplikasi perusahaan Anda, buka **Provisioning** dan atur mode ke **Automatic**.
+2. Masukkan base URL sebagai **Tenant URL** dan token sebagai **Secret Token**.
+3. Tetapkan pengguna dan grup, lalu mulai provisioning.
+
+### Penyedia lain
+
+Gunakan aplikasi SCIM 2.0 dengan autentikasi token header yang mengarah ke base URL. Console mendukung endpoint `/Users` dan
+`/Groups`.
+
+Tetapkan satu orang penguji terlebih dahulu. **Directory sync** menampilkan **Connected to your identity provider** setelah permintaan
+pertama.
+
+## Yang disinkronkan
+
+| Di penyedia identitas Anda | Di Console                                                                        |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| Tetapkan orang            | Ditambahkan sebagai **Member**. Anggota yang sudah ada mempertahankan perannya.   |
+| Perbarui nama             | Profil diperbarui.                                                                |
+| Batalkan penugasan atau nonaktifkan | Ditampilkan sebagai **Deactivated**. Akses ditangguhkan, dan kunci API pribadi dicabut. |
+| Tetapkan kembali          | Akses dipulihkan. Kunci yang dicabut tetap dicabut.                               |
+| Hapus                     | Dihapus dari ruang kerja. Akun mereka dan ruang kerja lain tidak terpengaruh.    |
+
+- Sinkronisasi direktori dapat mengubah email masuk seseorang hanya jika ruang kerja telah memverifikasi domain saat ini dan domain baru.
+  Perubahan itu mengakhiri sesi yang ada. Mengubah `userName` saja tidak mengubah email masuk.
+- Pemilik aktif terakhir tidak dapat dinonaktifkan atau dihapus.
+- Go dan Go Plus mengizinkan anggota baru tanpa biaya tambahan. Di [Go Teams](/console/go), menambahkan atau mengaktifkan kembali anggota
+  dapat menimbulkan biaya jika kursinya belum dibayar.
+
+## Grup
+
+Dorong grup untuk memberi tag pada anggotanya, misalnya dengan **Push Groups** Okta atau penugasan grup Entra. Tetapkan orangnya
+sebelum mendorong grup mereka.
+
+```text
+Platform Admins  →  platform-admins
+```
+
+Pemilik dan admin dapat membuka **Settings › Identity** dan memakai **Directory groups** untuk memilih grup ruang kerja tujuan sinkronisasi
+setiap grup direktori.
+Beberapa grup direktori dapat disinkronkan ke grup ruang kerja yang sama. Buka **Team › Groups** untuk mengelola aturan yang
+berlaku bagi anggotanya.
+
+## Rotasi token
+
+1. Klik **New token** dan pasang di penyedia identitas Anda.
+2. Tunggu hingga token baru menunjukkan waktu penggunaan terakhir.
+3. Cabut token lama.
+
+Mencabut token menghentikan pembaruan mendatang tetapi tidak mengubah anggota yang ada. Menghapus koneksi SSO mencabut semua
+token.
+
+## SSO dan sinkronisasi direktori
+
+Membuat token SCIM menjeda [keanggotaan otomatis melalui SSO](/console/sso#automatic-membership). Keanggotaan otomatis dilanjutkan
+hanya setelah semua token dicabut dan tidak ada pengguna SCIM yang tersisa di ruang kerja. Pengguna yang dinonaktifkan tetap dihitung.

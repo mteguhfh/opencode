@@ -1,0 +1,40 @@
+---
+title: "Raycast"
+description: "Gunakan model Console dan Go di Raycast AI."
+---
+
+Gunakan model Console dan Go di Raycast AI Chat, Quick AI, dan AI Commands melalui
+[ekstensi OpenCode](https://www.raycast.com/vimtor/opencode). Model yang disediakan ekstensi memerlukan
+[Raycast Pro](https://www.raycast.com/pro).
+
+## Konfigurasi
+
+Ekstensi memuat model yang diaktifkan di ruang kerja Anda dan menagihnya ke ruang kerja tersebut. Pilih model berbayar atau
+Go; model chat tingkat gratis memerlukan OpenCode dan mengembalikan HTTP `403` dari Raycast.
+
+1. Instal ekstensi dari Raycast Store.
+2. Buat [kunci API pribadi](/console/harnesses#get-an-api-key) dan tempel ke preferensi **API Key** ekstensi.
+3. Izinkan ekstensi menyediakan model di pemilih model Raycast.
+
+Jalankan **Refresh Models** setelah mengaktifkan atau menonaktifkan model di Console.
+
+```text
+Refresh Models
+```
+
+## Go
+
+Gunakan kunci dari ruang kerja dengan langganan [Go](/console/go). Ekstensi lalu menampilkan model Go di pemilih
+model.
+
+## Console MCP
+
+Tambahkan server [Console MCP](/console/harnesses#console-mcp) dengan perintah **Install MCP Server**.
+
+| Kolom     | Nilai                             |
+| --------- | --------------------------------- |
+| Transport | HTTP                              |
+| URL       | `https://opencode.ai/console/mcp` |
+| OAuth Type | Dynamic                           |
+
+Raycast meminta Anda masuk saat pertama kali menggunakan server tersebut.

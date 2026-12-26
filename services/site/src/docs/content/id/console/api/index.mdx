@@ -1,0 +1,211 @@
+---
+title: "Ringkasan API"
+description: "Autentikasi dengan OpenCode Console API memakai kunci API pribadi atau kunci akun layanan, dan tetapkan cakupan tindakan setiap kunci."
+---
+
+Console API memungkinkan skrip dan integrasi Anda memanggil model, mengekspor penggunaan, serta mengelola anggota ruang kerja, tag,
+peran, dan undangan. Setiap permintaan diautentikasi dengan kunci API.
+
+```bash
+curl --fail-with-body "https://opencode.ai/inference/v1/models" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+| API                                                     | Endpoint                                                                                                                       |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| [Model](/console/api/models)                            | `https://opencode.ai/console/api/v1/models`                                                                                    |
+| [Inferensi](/console/api/inference)                     | `https://opencode.ai/inference/...`                                                                                            |
+| [WebSocket Responses](/console/api/responses-websocket) | OpenCode Models `wss://opencode.ai/inference/openai/v1/responses`<br />Go `wss://opencode.ai/inference/go/openai/v1/responses` |
+| [Gambar](/console/api/images)                           | API native khusus penyedia                                                                                                     |
+| [Video](/console/api/videos)                            | API native khusus penyedia                                                                                                     |
+| [Batch](/console/api/batches)                           | `https://opencode.ai/inference/v1/batches`                                                                                     |
+| [AI SDK](/console/api/ai-sdk)                           | `@opencode/ai-sdk-provider`                                                                                                    |
+| [Penyedia](/console/api/providers)                      | `https://opencode.ai/inference/custom/...`                                                                                     |
+| [Pencarian web](/console/websearch#http-api)            | `https://opencode.ai/console/api/websearch`                                                                                    |
+| [Ekspor penggunaan](/console/api/usage-export)          | `https://opencode.ai/console/api/v2/usage/export`                                                                              |
+| [Kebijakan anggaran](/console/api/budget-policies)      | `https://opencode.ai/console/api/v2/budget-policies`                                                                           |
+| [Manajemen](/console/api/management)                    | `https://opencode.ai/console/api/v2/...`                                                                                       |
+
+## Penemuan
+
+Tiga URL publik menjelaskan API ini, dan tidak ada yang memerlukan kunci:
+
+| URL                                               | Isi yang dikembalikan                                                                                                     |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `https://opencode.ai/console/api/v2`              | Indeks JSON dari setiap endpoint yang dapat dijangkau kunci, beserta `access` dan `conditional_access`-nya, serta `links` milik deployment. |
+| `https://opencode.ai/console/api/v2/llms.txt`     | Referensi agen dalam Markdown, juga tersedia di `https://opencode.ai/console/llms.txt`.                                   |
+| `https://opencode.ai/console/api/v2/openapi.json` | Dokumen OpenAPI 3.1.                                                                                                      |
+
+Indeks dan dokumen OpenAPI mencantumkan apa yang harus dimiliki kunci untuk setiap operasi, sebagai `access` di indeks dan
+`x-required-access` di dokumen. Cakupan yang dibutuhkan suatu operasi hanya pada sebagian permintaan ditandai `conditional_access` di
+indeks dan `x-conditional-access` di dokumen; keduanya berupa daftar aturan `{ when, requires }`. Nilai respons yang himpunannya dapat
+bertambah, misalnya `code` pada error, berupa string terbuka dengan nilai rilis ini di `x-known-values`.
+
+Setiap respons di bawah `/console/api/v2` membawa header `Link` yang menyebut dokumen OpenAPI dan referensi agen,
+dan jalur yang tidak cocok dengan endpoint mana pun mengembalikan `404 not_found` dengan URL tersebut di `hint`-nya. Ketiga dokumen mencakup
+Console API di `/console/api/v1` dan `/console/api/v2`, bukan API [Inferensi](/console/api/inference) atau
+[Batch](/console/api/batches).
+
+## Kunci API
+
+Baik anggota ruang kerja maupun akun layanan dapat memiliki kunci API. Kirim kunci sebagai bearer token.
+
+```text
+Authorization: Bearer oc_sk_...
+```
+
+|                  | Kunci API pribadi                                      | Kunci akun layanan                                                      |
+| ---------------- | ------------------------------------------------------ | ------------------------------------------------------------------------ |
+| Dibuat oleh      | Anggota mana pun, untuk dirinya sendiri                | Pemilik dan admin                                                        |
+| Dibuat di        | **API keys** di menu akun                              | **API › Service accounts**                                               |
+| Bertindak sebagai | Anggota yang membuatnya                               | Akun layanan                                                             |
+| Penggunaan dihitung ke | [Anggaran](/console/budgets#member-budgets) anggota | [Anggaran](/console/budgets#service-account-budgets) akun layanan       |
+| Paling cocok untuk | Skrip Anda sendiri dan [harness](/console/harnesses) | CI, mesin bersama, dan integrasi                                        |
+
+- Setiap kunci bekerja di satu ruang kerja, yang dipilih saat kunci dibuat. Header ruang kerja tidak diperlukan.
+- Kunci lengkap hanya ditampilkan sekali, tepat setelah Anda membuatnya. Setelah itu Console hanya menampilkan prefiksnya.
+- Di bawah **Expiration**, pilih **Never**, 1, 7, 30, atau 90 hari, atau **Custom** (1 hingga 365 hari). Pemilik dan admin dapat
+  membatasi pilihan ini untuk kunci baru di **Settings › Security › Maximum key lifetime**.
+
+## Kunci API pribadi
+
+Kunci pribadi bertindak atas nama Anda. Peran Anda, [anggaran](/console/budgets#member-budgets), dan aturan model berlaku untuknya.
+
+1. Pilih ruang kerja Anda di [Console](https://opencode.ai/console) dan pilih **API keys** dari menu akun.
+   Pemilik dan admin juga dapat membuka **API › API keys** di bilah samping.
+2. Klik **Create API key** dan masukkan nama. Jika Anda melihat **For**, biarkan **Me** tetap dipilih.
+3. Klik **Change** untuk menyesuaikan masa berlaku atau izin bila perlu.
+4. Klik **Create** dan salin kuncinya.
+
+```text
+oc_sk_1a2b3c4d5e6f_...
+```
+
+Kunci mengikuti akses Anda saat ini ke ruang kerja. Jika peran Anda berubah, kemampuan kunci juga berubah. Jika
+ruang kerja menerapkan [SSO](/console/sso#sso-enforcement), kunci hanya berfungsi selama Anda memiliki sesi SSO aktif, kecuali
+Anda pemilik.
+
+## Akun layanan
+
+Akun layanan adalah anggota ruang kerja nonmanusia dengan kunci API, penggunaan, dan
+[anggaran](/console/budgets#service-account-budgets) sendiri. Gunakan akun layanan untuk otomasi, agar penggunaan tidak terikat pada seseorang. Pemilik dan
+admin mengelolanya.
+
+1. Buka **API › Service accounts** dan klik **New service account**.
+2. Beri nama, misalnya `CI Pipeline`, dan pilih **API key** sebagai metode masuk.
+3. Tinjau masa berlaku dan [izin](#permissions), lalu klik **Create**.
+4. Salin kuncinya.
+
+```bash
+export SERVICE_API_KEY="oc_sk_..."
+```
+
+Untuk menambahkan kunci lain, buka akun layanan dan klik **Add key** di bawah **Sign-in**. Untuk mengganti nama kunci atau
+mengubah izinnya, buka menu tindakan kunci dan pilih **Edit…**.
+
+## Izin
+
+Setiap kunci memiliki preset izin, yang dipilih di bawah **Permissions** saat Anda membuatnya.
+
+| Izin            | Memungkinkan                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------ |
+| **Models only** | Hanya mendaftar dan memanggil model. Setiap kunci baru dimulai di sini, baik pribadi maupun akun layanan.      |
+| **Read only**   | Akses baca ke setiap sumber daya. Kunci dapat mendaftar model tetapi tidak dapat memanggilnya.                |
+| **Full access** | Semua yang dapat dilakukan anggota atau akun layanan, kecuali penulisan yang tercantum di [Batasan](#limitations). |
+| **Custom**      | Hanya sumber daya yang Anda pilih.                                                                           |
+
+Untuk [Management API](/console/api/management), pilih **Custom**, karena penulisan manajemen hanya tersedia di sana.
+**Read only** dan **Full access** mencakup operasi baca.
+
+Kunci tidak pernah dapat melakukan lebih dari pihak yang diwakilinya. Kunci pribadi dibatasi oleh peran anggota saat ini, dan kunci
+akun layanan oleh peran admin akun layanan tersebut.
+
+### Kunci khusus
+
+Pilih level untuk setiap sumber daya: **None**, **Read**, atau **Write**; **Models** menawarkan **Read** dan **Request**,
+dan level **Write** mencakup **Read**.
+
+**Models and runtime**
+
+| Sumber daya | Level                 |
+| ----------- | --------------------- |
+| **Models**  | **Read**, **Request** |
+
+**Workspace management**
+
+| Sumber daya                 | Level               |
+| --------------------------- | ------------------- |
+| **Usage**                   | **Read**            |
+| **Spend limits**            | **Read**, **Write** |
+| **Email threads**           | **Write**           |
+| **Members and invitations** | **Read**, **Write** |
+| **Member groups**           | **Write**           |
+| **Member roles**            | **Write**           |
+| **Providers**               | **Read**, **Write** |
+| **Billing**                 | **Read**, **Write** |
+| **Workspace settings**      | **Read**, **Write** |
+| **SSO**                     | **Read**            |
+| **Service accounts**        | **Read**            |
+| **This account's API keys** | **Write**           |
+
+Baris runtime (**MCP servers**, **Skills and Instructions**, **Artifacts**, dan **Agents**) serta **Email threads**
+(hanya kunci akun layanan) muncul hanya saat ruang kerja mengaktifkan fitur tersebut.
+
+**Members and invitations**, **Member groups**, dan **Member roles** adalah penulisan manajemen. Hanya kunci **Custom** yang dapat
+memiliki level tulisnya: **Full access** tidak mencakupnya, dan tidak ada cakupan lain yang menyiratkannya. **Member groups** dan **Member
+roles** terpisah dari **Members and invitations**, jadi kunci yang dapat memberi tag pada orang tidak dapat mengundang atau menghapus mereka tanpa
+baris itu juga. **Member roles** dapat memberikan **Member** atau **Admin**, tidak pernah **Owner**. Di Console, tag anggota muncul
+di bawah **Team › Groups**.
+
+**Models › Read** mendaftar model, dan **Models › Request** juga memanggilnya melalui API [Inferensi](/console/api/inference)
+dan [Penyedia](/console/api/providers) serta menjalankan [pencarian web](/console/websearch#http-api). Misalnya, kunci
+yang hanya memanggil model memerlukan:
+
+```text
+Permissions: Models only
+```
+
+Kunci yang dibuat sebagai **Inference only** sebelum ada izin bercakupan ditampilkan sebagai **Models only**.
+
+### Siapa yang dapat memberikan apa
+
+- **Members** hanya dapat membuat kunci pribadi untuk pemakaian sendiri: model, ditambah sumber daya runtime yang disediakan ruang kerja mereka.
+  Console menampilkan kotak centang, bukan preset izin.
+- **Owners and admins** dapat memberikan kunci pribadinya **Models only**, **Read only**, **Full access**, atau **Custom**, sebatas
+  peran mereka sendiri. Jika kelak peran mereka diturunkan, cakupan kunci ikut menyusut.
+- **Service account keys** juga dimulai dari **Models only**. Pemilik dan admin memilih izinnya.
+
+### Batasan
+
+Sebagian tindakan selalu memerlukan orang yang masuk ke Console, dan penulisan sensitif memerlukan kunci **Custom**.
+
+- Tidak ada kunci API yang dapat mengubah pengaturan SSO, menghapus ruang kerja, membayar, membeli kredit, atau mengubah detail penagihan maupun metode pembayaran.
+  Ini termasuk kunci pribadi pemilik dan kunci **Full access**.
+- Kunci akun layanan tidak dapat membuat atau menghapus akun layanan, atau membuat maupun mencabut kunci API pribadi.
+- **Full access** tidak mencakup lima penulisan sensitif: `members:write`, `members:tags:write`, `members:roles:write`,
+  `keys:write`, dan `email:write`. Berikan izin itu di bawah **Workspace management** pada kunci **Custom**. Mengundang atau menghapus
+  orang, mengubah tag atau peran mereka, membuat kunci, dan menulis thread email selalu memerlukan salah satunya.
+- **This account's API keys** hanya tersedia pada kunci akun layanan, dan **Full access** tidak mencakupnya. Kunci
+  yang memilikinya dapat membuat dan mencabut kunci hanya untuk akun layanannya sendiri. Kunci baru harus **Custom**, tetap dalam
+  izin kunci pembuatnya, dan tidak dapat menyertakan **This account's API keys**.
+- Kunci pribadi tidak pernah bisa mendapatkan **This account's API keys**, dan tidak ada kunci API yang dapat membuat atau mencabut kunci API pribadi.
+
+Permintaan di luar izin kunci mengembalikan HTTP `403`.
+
+## Pencabutan
+
+| Kunci               | Siapa yang dapat mencabutnya | Di mana                                                          |
+| ------------------- | ---------------------------- | ---------------------------------------------------------------- |
+| Kunci API pribadi   | Anggota yang memilikinya     | **Account › Personal API keys**, lalu **Revoke**                 |
+| Kunci API pribadi   | Pemilik dan admin            | **API › API keys**, atau halaman anggota di **Team › Members**   |
+| Kunci akun layanan  | Pemilik dan admin            | **API › API keys**, atau **Sign-in** di halaman akun layanan     |
+
+Kunci juga dicabut secara otomatis:
+
+- Keluar atau dikeluarkan dari ruang kerja, atau dinonaktifkan melalui [SCIM](/console/scim), mencabut kunci pribadi orang tersebut di ruang kerja itu.
+- Kunci akun layanan yang mereka buat tetap ada saat mereka pergi, kecuali Anda memilih untuk mencabutnya ketika menghapus anggota (atau
+  meneruskan `revoke_team_keys: true` di [Management API](/console/api/management#remove-a-member)). Kunci yang dibuat orang lain
+  tetap berfungsi.
+- Menghapus akun layanan mencabut semua kuncinya.
+
+Kunci yang dicabut dan kedaluwarsa langsung berhenti berfungsi dan mengembalikan HTTP `401`.

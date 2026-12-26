@@ -1,0 +1,193 @@
+---
+title: "Web"
+description: "Jalankan OpenCode di browser."
+---
+
+OpenCode menyertakan UI web yang dilayani dari server yang sama dengan yang menjalankan
+TUI. UI ini aktif secara bawaan dan dilindungi kata sandi.
+
+## Akses
+
+```bash
+$ opencode pair
+
+  Open a link to connect. Links work once and expire in 5 minutes.
+
+  http://127.0.0.1:49374/auth/connect/...
+
+  █▀▀▀▀▀█ ...
+```
+
+Membuka tautan di browser akan memasukkan sesi dengan cookie sesi dan memuat UI web.
+Memindai kode QR dari aplikasi OpenCode, atau menempelkan tautan ke kolom alamat
+servernya, menghubungkan aplikasi dengan cara yang sama. Sesi yang dipasangkan tetap
+masuk sampai Anda mengubah kata sandi server; perubahan itu mengeluarkan semua sesi
+(cookie browser kedaluwarsa setelah 400 hari).
+
+### Lewat SSH
+
+Jika server hanya mendengarkan di localhost, teruskan portnya dari mesin Anda
+dan buka tautan yang tercetak secara lokal:
+
+```bash
+$ ssh -L 49374:127.0.0.1:49374 my-server
+```
+
+Secara bawaan server hanya mendengarkan di localhost. Portnya bergantung pada
+platform:
+
+| Platform              | Port bawaan  |
+| --------------------- | ------------ |
+| macOS, Linux, dan WSL | 49374        |
+| Windows               | 28894        |
+
+Windows memesan port mulai 49152 ke atas, dan jaringan tercermin WSL memesan blok lain
+di bawahnya. Hyper-V dan perangkat lunak lain dapat memesan lebih banyak rentang;
+`netsh interface ipv4 show excludedportrange protocol=tcp` menampilkannya. Cetak alamat
+saat ini dengan `opencode service status`:
+
+```bash
+$ opencode service status
+http://127.0.0.1:49374
+```
+
+Anda dapat mengubah konfigurasi ini dengan perintah `opencode service`.
+
+### Akses remote
+
+Untuk terhubung dari mana saja, pasangkan melalui alamat remote
+[OpenTunnel](https://github.com/anomalyco/opentunnel):
+
+```bash
+$ opencode pair --remote
+```
+
+Saat pertama kali mengaktifkan akses remote, perintah ini bertanya sebelum melangkah:
+
+```text
+▲  This will expose your OpenCode server to the internet.
+│  Traffic is end-to-end encrypted, and access requires your server password.
+│  To pair locally instead, run `opencode pair` without the --remote flag.
+│
+◆  Expose your server to the internet?
+│  ● Yes / ○ No
+```
+
+Tanpa terminal interaktif, perintah gagal kecuali Anda meneruskan `--yes` untuk
+menyetujui. Setelah disetujui, eksekusi berikutnya melewati prompt, bahkan setelah akses
+remote dimatikan dengan `opencode service set remote false`.
+
+Akses remote memakai relay publik di `opentunnel.xyz`. Untuk memakai server OpenTunnel
+Anda sendiri, atur `OPENTUNNEL_API` ke URL-nya. `pair --remote` membuat tunnel dari shell
+Anda dan server latar belakang yang menghubungkannya, jadi keduanya memerlukan variabel
+tersebut:
+
+```bash
+$ opencode service set env OPENTUNNEL_API https://tunnel.example.com
+$ OPENTUNNEL_API=https://tunnel.example.com opencode pair --remote
+```
+
+Satu perangkat menyimpan satu tunnel, di relay yang membuatnya. Untuk pindah ke
+relay lain, hapus dulu tunnel tersebut dengan
+[OpenTunnel CLI](https://github.com/anomalyco/opentunnel), dengan `OPENTUNNEL_API`
+mengarah ke relay lama (kosongkan untuk `opentunnel.xyz`), lalu aktifkan kembali akses
+remote seperti di atas:
+
+```bash
+$ opentunnel delete --yes
+```
+
+## Konfigurasi
+
+Atur opsi apa pun dengan `opencode service set`:
+
+```bash
+# Listen on every network interface
+$ opencode service set hostname 0.0.0.0
+
+# Use a fixed port instead of the channel default
+$ opencode service set port 49374
+
+# Replace the generated password
+$ opencode service set password "a-long-secret"
+
+# Allow a web client served from another origin
+$ opencode service set cors https://app.example.com,https://other.example.com
+
+# Pass an environment variable to the server process
+$ opencode service set env OPENCODE_LOG_LEVEL DEBUG
+```
+
+Mengubah pengaturan menghentikan server latar belakang. Jalankan lagi untuk menerapkan
+konfigurasi baru:
+
+```bash
+$ opencode service start
+```
+
+## Mandiri
+
+`opencode serve` menjalankan server yang sama di latar depan, bukan melalui
+layanan latar belakang bersama.
+
+```bash
+$ opencode serve --hostname 0.0.0.0 --port 4096
+server listening on http://0.0.0.0:4096
+server password <password>
+```
+
+Gunakan ini jika Anda ingin:
+
+- Menjalankan OpenCode di host bersama, selalu aktif, atau remote, lalu menghubungkan
+  klien dengan `opencode --server <url>`.
+- Mengontrol hostname, port, dan origin CORS untuk satu proses.
+- Menjalankannya di bawah supervisor seperti systemd, Docker, atau lingkungan lain yang
+  mengharapkan proses latar depan.
+- Mempertahankan server khusus, bukan layanan latar belakang bersama.
+
+Hubungkan klien ke server dengan `--server`:
+
+```bash
+$ opencode --server http://127.0.0.1:4096
+```
+
+### Autentikasi
+
+Atur `OPENCODE_PASSWORD` untuk memakai kata sandi tetap, bukan yang dibuat otomatis.
+Variabel yang sama memberikan kata sandi ke `opencode --server`.
+
+```bash
+$ OPENCODE_PASSWORD="a-long-secret" opencode serve --port 4096
+$ OPENCODE_PASSWORD="a-long-secret" opencode --server http://127.0.0.1:4096
+```
+
+Klien HTTP lain memakai Basic auth. Nama pengguna selalu `opencode`, dan hanya
+kata sandinya yang dapat diubah.
+
+```bash
+$ curl -u opencode:a-long-secret http://127.0.0.1:4096/api/info
+```
+
+`opencode service set password` hanya berlaku untuk layanan latar belakang terkelola. `opencode serve` membaca
+`OPENCODE_PASSWORD` dan selain itu membuat kata sandi baru pada setiap mulai.
+
+### Docker
+
+Setiap rilis menerbitkan image ke `ghcr.io/anomalyco/opencode`, diberi tag sesuai versinya. Entrypoint image adalah
+`opencode`, yang menjalankan TUI, jadi teruskan `serve`. Ikat ke `0.0.0.0`: nilai bawaan `127.0.0.1` hanya dapat dijangkau
+di dalam kontainer.
+
+```bash
+$ docker run -d --name opencode -p 4096:4096 \
+    -e OPENCODE_PASSWORD="a-long-secret" \
+    -e ANTHROPIC_API_KEY \
+    -v opencode-data:/root/.local/share/opencode \
+    -v opencode-config:/root/.config/opencode \
+    -v "$PWD":/workspace -w /workspace \
+    ghcr.io/anomalyco/opencode:<version> serve --hostname 0.0.0.0 --port 4096
+```
+
+- Atur `OPENCODE_PASSWORD` agar kata sandi tetap sama di seluruh mulai ulang.
+- Mount direktori data, `/root/.local/share/opencode`. Direktori itu menyimpan basis data berisi sesi Anda; tanpanya, sesi hilang
+  bersama kontainer. Mount direktori konfigurasi, `/root/.config/opencode`, untuk mempertahankan konfigurasi global Anda.
+- Periksa kesiapan dengan `curl -u opencode:a-long-secret http://127.0.0.1:4096/api/info`.

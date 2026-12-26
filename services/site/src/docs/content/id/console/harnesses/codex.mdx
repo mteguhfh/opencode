@@ -1,0 +1,94 @@
+---
+title: "Codex"
+description: "Gunakan model Console dan Go dari Codex."
+---
+
+Codex berbicara dalam OpenAI Responses API. Arahkan ke Console dan gunakan model berbayar atau model Go apa pun, termasuk Claude, Gemini, dan
+model terbuka. Console menerjemahkan permintaan untuk model yang tidak menerima Responses.
+
+<Callout>
+  [Console CLI](/console/harnesses#console-cli) menyiapkan Codex dengan satu perintah, termasuk kebijakan ruang kerja,
+  server MCP, keahlian, dan instruksi. Jalankan `npx @opencode/console setup codex`. Langkah di bawah ini menyiapkannya secara manual.
+</Callout>
+
+## Konfigurasi
+
+Tambahkan Console sebagai penyedia model di `~/.codex/config.toml` dan jadikan default.
+
+```toml title="~/.codex/config.toml"
+model = "gpt-6.1-sol"
+model_provider = "opencode"
+
+[model_providers.opencode]
+name = "OpenCode Console"
+base_url = "https://opencode.ai/inference/openai/v1"
+env_key = "OPENCODE_API_KEY"
+wire_api = "responses"
+```
+
+Codex menambahkan `/responses` ke base URL dan membaca kunci dari `env_key`. Buat
+[kunci API pribadi](/console/harnesses#get-an-api-key), lalu ekspor.
+
+```bash
+export OPENCODE_API_KEY="oc_sk_..."
+codex
+```
+
+<Callout>
+  Codex hanya membaca penyedia model dari `~/.codex/config.toml`. `.codex/config.toml` proyek tidak dapat mengaturnya.
+</Callout>
+
+## Go
+
+Gunakan base URL Go dan kunci dari ruang kerja dengan langganan [Go](/console/go).
+
+```toml title="~/.codex/config.toml"
+model = "kimi-k3"
+model_provider = "opencode-go"
+
+[model_providers.opencode-go]
+name = "OpenCode Go"
+base_url = "https://opencode.ai/inference/go/openai/v1"
+env_key = "OPENCODE_API_KEY"
+wire_api = "responses"
+```
+
+## Model
+
+Setel `model` ke ID model mana pun dari tabel [Console](/console/models#endpoints) atau [Go](/console/go#endpoints). Timpa
+untuk satu eksekusi dengan `--model`.
+
+```bash
+codex --model claude-sonnet-5-5
+```
+
+Codex tidak mengetahui jendela konteks atau pengaturan penalaran model di luar katalognya sendiri. Codex memakai default generik
+untuk model tersebut dan mencetak peringatan, yang dapat Anda abaikan.
+
+## Profil
+
+Simpan pay-as-you-go dan Go berdampingan dengan profil. Tentukan kedua penyedia di `~/.codex/config.toml`, lalu tambahkan
+berkas profil yang beralih ke Go.
+
+```toml title="~/.codex/go.config.toml"
+model = "kimi-k3"
+model_provider = "opencode-go"
+```
+
+```bash
+codex --profile go
+```
+
+## Console MCP
+
+Tambahkan server [Console MCP](/console/harnesses#console-mcp) dan masuk dari peramban.
+
+```bash
+codex mcp add opencode-console --url https://opencode.ai/console/mcp
+```
+
+Jika proses masuk tidak dimulai otomatis, jalankan sendiri.
+
+```bash
+codex mcp login opencode-console
+```

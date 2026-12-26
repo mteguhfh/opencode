@@ -1,0 +1,397 @@
+---
+title: "Batch API"
+description: "Kirim hingga 50.000 permintaan model dalam satu panggilan dan baca setiap hasil dalam 24 jam, dengan harga batch model."
+---
+
+Batch API menjalankan banyak permintaan model sekaligus, dengan diskon, saat Anda tidak memerlukan jawabannya segera.
+Kirim semuanya dalam satu permintaan, lalu baca setiap hasil saat batch berakhir. Sebagian besar batch berakhir dalam
+hitungan menit, batch Grok dapat memakan waktu satu jam atau lebih, dan semuanya berakhir dalam 24 jam.
+
+```bash
+curl -X POST "https://opencode.ai/inference/v1/batches" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "endpoint": "/v1/messages",
+    "model": "claude-haiku-5-5",
+    "requests": [
+      { "custom_id": "greeting", "body": { "max_tokens": 256, "messages": [{ "role": "user", "content": "Say hi" }] } },
+      { "custom_id": "farewell", "body": { "max_tokens": 256, "messages": [{ "role": "user", "content": "Say bye" }] } }
+    ]
+  }'
+```
+
+## Autentikasi
+
+Batch memakai [kunci API pribadi](/console/api#personal-api-keys) dan [kunci akun layanan](/console/api#service-accounts)
+yang sama dengan [Inference API](/console/api/inference#authentication). Kunci hanya dapat melihat batch di ruang
+kerjanya sendiri.
+
+```text
+Authorization: Bearer <token>
+```
+
+## Endpoint
+
+| Metode   | Jalur                                | Fungsi                                               |
+| -------- | ------------------------------------ | ---------------------------------------------------- |
+| `POST`   | `/inference/v1/batches`              | [Mengirim batch](#submit-a-batch).                   |
+| `GET`    | `/inference/v1/batches/{id}`         | [Mengembalikan batch](#check-a-batch), beserta hasilnya. |
+| `GET`    | `/inference/v1/batches/{id}/results` | [Mengembalikan satu halaman hasil](#read-the-results). |
+| `GET`    | `/inference/v1/batches`              | [Mencantumkan batch ruang kerja](#list-batches).     |
+| `POST`   | `/inference/v1/batches/{id}/cancel`  | [Membatalkan batch](#cancel-a-batch).                |
+| `DELETE` | `/inference/v1/batches/{id}`         | [Menghapus batch yang telah berakhir](#delete-a-batch). |
+
+## Kirim batch
+
+Batch terdiri dari satu model, satu format endpoint, dan daftar permintaan.
+
+| Bidang              | Wajib    | Nilai                                                                                                                                |
+| ------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `endpoint`          | Ya       | `/v1/messages`, `/v1/chat/completions`, `/v1/responses`, `/v1/embeddings`, atau `/v1/images/generations` ([gambar](#generate-images)). |
+| `model`             | Ya       | Model yang dijalankan untuk setiap permintaan, seperti `claude-haiku-5-5`.                                                            |
+| `requests`          | Ya       | 1 hingga 50.000 objek `{ custom_id, body }`.                                                                                        |
+| `completion_window` | Tidak    | `24h`, satu-satunya jendela.                                                                                                         |
+
+Setiap `body` adalah permintaan biasa dalam format endpoint tersebut, seperti yang Anda kirim ke
+[Inference API](/console/api/inference#endpoints). Hilangkan `model`-nya, atau atur ke model batch. `stream` diabaikan.
+
+```json
+{
+  "custom_id": "summary-42",
+  "body": {
+    "max_tokens": 1024,
+    "system": "Summarize the ticket in one sentence.",
+    "messages": [{ "role": "user", "content": "My card was charged twice..." }]
+  }
+}
+```
+
+`custom_id` adalah cara Anda mencocokkan hasil dengan permintaan. Nilainya harus 1 hingga 64 karakter dan unik dalam
+batch.
+
+Batch diterima dengan `202` dan dikembalikan dengan `status` `validating` atau `in_progress`.
+
+```json
+{
+  "id": "batch_01KBX9Q8H6T2M4N7P3R5S8V0WZ",
+  "object": "batch",
+  "endpoint": "/v1/messages",
+  "model": "claude-haiku-5-5",
+  "completion_window": "24h",
+  "status": "in_progress",
+  "created_at": 1796385600,
+  "finalized_at": null,
+  "expires_at": 1796472000,
+  "provider": "anthropic",
+  "request_counts": { "total": 2, "completed": 0, "failed": 0 },
+  "usage": null,
+  "results": null,
+  "error": null
+}
+```
+
+Setiap permintaan mengikuti aturan model ruang kerja, seperti jika dikirim sendiri. Batch yang memiliki satu permintaan
+yang tidak dapat dikirim ditolak seluruhnya, dengan `400` yang menyebut permintaan tersebut.
+
+### Buat gambar
+
+Atur `endpoint` ke `/v1/images/generations` untuk membuat gambar dari prompt pada model gambar, seperti
+`gemini-nano-banana-2.1` atau `gpt-image-2.5-sunburst`. Setiap `body` adalah permintaan pembuatan OpenAI Images API.
+
+```bash
+curl -X POST "https://opencode.ai/inference/v1/batches" \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "endpoint": "/v1/images/generations",
+    "model": "gemini-nano-banana-2.1",
+    "requests": [
+      { "custom_id": "lighthouse", "body": { "prompt": "A watercolor lighthouse at dawn.", "size": "1024x1024" } }
+    ]
+  }'
+```
+
+Setiap hasil dikembalikan dalam format Images OpenAI, apa pun penyedia yang menjalankannya, dengan setiap gambar dalam
+base64 di `data[].b64_json`. OpenCode tidak menyimpan gambar, jadi tidak ada tautan gambar.
+
+```json
+{
+  "custom_id": "lighthouse",
+  "response": {
+    "created": 1796721826,
+    "output_format": "jpeg",
+    "data": [{ "b64_json": "/9j/4AAQ..." }],
+    "usage": { "input_tokens": 10, "output_tokens": 2118, "total_tokens": 2128 }
+  }
+}
+```
+
+- Batch gambar hanya membuat gambar dari prompt. Pengeditan gambar (`image`, `images`, `mask`) dan `partial_images`
+  mengembalikan `400`. Buat dan edit gambar di luar batch dengan [Images API](/console/api/images).
+- `response_format: "url"` mengembalikan `400` dalam batch. [Images API](/console/api/images) juga mengembalikan base64,
+  jadi hilangkan juga di sana.
+- Model Gemini membuat satu gambar per permintaan: kirim `n: 1`, atau hilangkan, dan tambahkan satu permintaan untuk
+  setiap gambar. `size` mengatur rasio aspek dan resolusi (`1024x1024` adalah 1:1 pada 1K, `1536x1024` adalah 3:2 pada
+  2K), dan bidang khusus OpenAI seperti `quality` dan `background` mengembalikan `400`.
+- Permintaan yang tidak mengembalikan gambar, misalnya yang diblokir Gemini karena alasan keamanan, memiliki baris
+  `error` dan tidak dikenai biaya.
+- Gambar sebagai input berfungsi di batch teks: kirim di permintaan `/v1/messages`, `/v1/chat/completions`, atau
+  `/v1/responses` seperti saat mengirimnya sendiri.
+
+## Periksa batch
+
+`GET /inference/v1/batches/{id}` mengembalikan batch. Lakukan polling hingga `status` menjadi salah satu yang telah
+berakhir.
+
+```bash
+curl "https://opencode.ai/inference/v1/batches/batch_01KBX9Q8H6T2M4N7P3R5S8V0WZ" \
+  -H "Authorization: Bearer <token>"
+```
+
+| Bidang           | Arti                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------- |
+| `status`         | Posisi batch saat ini. Lihat [status](#statuses).                                   |
+| `request_counts` | Permintaan `total`, `completed`, dan `failed`.                                      |
+| `usage.cost`     | Dolar AS yang ditagihkan untuk batch, setelah hasilnya ditagihkan. `null` sebelum itu. |
+| `provider`       | Penyedia yang menjalankan batch, seperti `anthropic`, `openai`, `xai`, atau `google`. |
+| `created_at`     | Saat batch dikirim, dalam detik Unix.                                              |
+| `finalized_at`   | Saat batch berakhir, dalam detik Unix. `null` selama batch berjalan.                |
+| `expires_at`     | Saat penyedia berhenti mengerjakan batch, dalam detik Unix.                         |
+| `error`          | `{ message }` jika seluruh batch gagal, selain itu `null`.                          |
+| `results`        | Setiap hasil, setelah batch berakhir dan ditagihkan. `null` sebelum itu.            |
+
+Setelah batch berakhir dan hasilnya ditagihkan, `results` memiliki satu baris per permintaan. Baris memiliki `response`
+dalam format endpoint batch, atau `error`.
+
+```json
+"results": [
+  {
+    "custom_id": "greeting",
+    "response": {
+      "id": "msg_01...",
+      "type": "message",
+      "role": "assistant",
+      "content": [{ "type": "text", "text": "Hi there!" }],
+      "usage": { "input_tokens": 9, "output_tokens": 6 }
+    }
+  },
+  {
+    "custom_id": "farewell",
+    "error": { "code": "cancelled", "message": "The batch was cancelled before this request ran" }
+  }
+]
+```
+
+Setiap permintaan mendapat tepat satu baris, termasuk permintaan yang tidak pernah berjalan karena batch dibatalkan atau
+kedaluwarsa. Baris tersebut memiliki kode `error` `cancelled` atau `expired`, dan tidak dikenai biaya.
+
+### Status
+
+| Status        | Arti                                                             |
+| ------------- | ----------------------------------------------------------------- |
+| `validating`  | Penyedia sedang memeriksa batch.                                 |
+| `in_progress` | Permintaan sedang berjalan.                                      |
+| `finalizing`  | Batch telah berakhir dan hasilnya sedang ditagihkan.             |
+| `completed`   | Setiap permintaan berjalan. Beberapa mungkin tetap gagal, jadi periksa setiap baris. |
+| `failed`      | Batch gagal secara keseluruhan. `error` menjelaskan alasannya.   |
+| `cancelling`  | Batch sedang dibatalkan.                                         |
+| `cancelled`   | Batch telah dibatalkan.                                          |
+| `expired`     | Penyedia tidak menyelesaikannya dalam 24 jam.                    |
+
+`completed`, `failed`, `cancelled`, dan `expired` telah berakhir.
+
+## Baca hasil
+
+`GET /inference/v1/batches/{id}/results` mengembalikan baris yang sama satu halaman per waktu. Ini cara polling yang lebih
+hemat, karena `results` inline pada batch besar bisa mencapai banyak megabyte.
+
+```bash
+curl "https://opencode.ai/inference/v1/batches/batch_01KBX9Q8H6T2M4N7P3R5S8V0WZ/results?limit=500" \
+  -H "Authorization: Bearer <token>"
+```
+
+| Parameter | Nilai                                                            |
+| --------- | ---------------------------------------------------------------- |
+| `limit`   | Baris per halaman, 1 hingga 1.000. Default 500.                  |
+| `cursor`  | `next_cursor` dari halaman sebelumnya. Hilangkan untuk halaman pertama. |
+
+Halaman juga dapat berakhir lebih awal, sebelum sekitar 4 MiB. Selama `has_more` bernilai `true`, kirim kembali
+`next_cursor` sebagai `cursor`.
+
+```json
+{
+  "object": "list",
+  "data": [
+    {
+      "custom_id": "greeting",
+      "response": { "type": "message", "content": [{ "type": "text", "text": "Hi there!" }] }
+    },
+    { "custom_id": "farewell", "response": { "type": "message", "content": [{ "type": "text", "text": "Goodbye!" }] } }
+  ],
+  "has_more": false,
+  "next_cursor": null
+}
+```
+
+Endpoint mengembalikan `409` hingga hasilnya siap, jadi loop dapat melakukan polling halaman pertama selama masih
+mendapat `409`.
+
+```bash
+while true; do
+  code=$(curl --silent --output results.json --write-out "%{http_code}" \
+    "https://opencode.ai/inference/v1/batches/$BATCH_ID/results" \
+    -H "Authorization: Bearer <token>")
+  [ "$code" != 409 ] && break
+  sleep 60
+done
+echo "$code"
+```
+
+Loop berhenti pada status lain apa pun. `200` berarti `results.json` berisi halaman pertama, dan status lain berisi
+[kesalahan](#errors). Setelah batch berakhir, termasuk yang gagal secara keseluruhan, endpoint mengembalikan `200`.
+Batch yang ditolak penyedia sebelum berjalan memiliki halaman kosong.
+
+Tidak ada webhook, jadi lakukan polling untuk mengetahui kapan batch berakhir.
+
+## Daftar batch
+
+Di [Console](https://opencode.ai/console), buka **Logs › Batches** untuk mencari batch atau memfilter berdasarkan status
+dan penyedia. Pemilik dan admin melihat semua batch di ruang kerja. Anggota hanya melihat milik mereka sendiri.
+
+Buka batch dan pilih **Cancel batch** saat sedang berjalan atau **Download results** saat hasilnya siap. Pilih
+**View request logs** untuk membuka **Logs › Requests** yang difilter ke batch tersebut.
+
+`GET /inference/v1/batches` mengembalikan batch ruang kerja, yang terbaru lebih dulu, tanpa hasilnya.
+
+```bash
+curl "https://opencode.ai/inference/v1/batches?limit=20" \
+  -H "Authorization: Bearer <token>"
+```
+
+| Parameter | Nilai                                                |
+| --------- | ---------------------------------------------------- |
+| `limit`   | Batch per halaman, 1 hingga 100. Default 20.          |
+| `after`   | ID batch. Mengembalikan batch yang dikirim sebelum ID tersebut. |
+
+Responsnya adalah `{ object: "list", data, first_id, last_id, has_more }`. Untuk membaca halaman berikutnya, berikan
+`last_id` sebagai `after`.
+
+## Batalkan batch
+
+`POST /inference/v1/batches/{id}/cancel` menghentikan batch yang sedang berjalan. Permintaan yang sudah berjalan dikenai
+biaya. Sisanya dikembalikan sebagai baris `cancelled`.
+
+```bash
+curl -X POST "https://opencode.ai/inference/v1/batches/batch_01KBX9Q8H6T2M4N7P3R5S8V0WZ/cancel" \
+  -H "Authorization: Bearer <token>"
+```
+
+Endpoint mengembalikan batch, yang berpindah ke `cancelling`, lalu `cancelled`. Batch yang sudah berakhir mengembalikan
+`409`.
+
+## Hapus batch
+
+`DELETE /inference/v1/batches/{id}` menghapus data batch yang telah berakhir yang disimpan penyedia. Endpoint
+mengembalikan `409` selama batch berjalan, jadi batalkan terlebih dahulu.
+
+```bash
+curl -X DELETE "https://opencode.ai/inference/v1/batches/batch_01KBX9Q8H6T2M4N7P3R5S8V0WZ" \
+  -H "Authorization: Bearer <token>"
+```
+
+```json
+{ "id": "batch_01KBX9Q8H6T2M4N7P3R5S8V0WZ", "object": "batch", "deleted": true }
+```
+
+## Model dan harga
+
+Batch berjalan pada [model](/console/models#pricing) berbayar OpenCode yang memiliki harga batch di
+[models.dev](https://models.dev).
+
+| Model        | Harga batch                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------- |
+| Claude       | 50% dari harga model.                                                                       |
+| GPT          | 50% dari harga model.                                                                       |
+| Gemini       | 50% dari harga model. Sebagian mempertahankan input cache pada harga penuh, sesuai entri models.dev-nya. |
+| Grok 4.5–4.7 | 80% dari harga model.                                                                       |
+| Model gambar | 50% dari harga model, pada Nano Banana 3, Nano Banana 2.1, dan GPT Image 2.5 Sunburst.      |
+
+- Token penalaran dihitung sebagai output.
+- Model tanpa harga batch mengembalikan `400` yang menyatakan model tersebut tidak memiliki harga batch.
+- Model Gratis dan [Go](/console/go) tidak dapat diproses dalam batch.
+
+## Penagihan
+
+Saat Anda mengirim batch, perkiraan biayanya ditahan dari [saldo](/console/billing) Anda. Setiap permintaan diperkirakan
+berdasarkan inputnya, dengan setiap gambar dihitung sebagai 4,784 token, ditambah batas outputnya. Permintaan pembuatan
+gambar ditahan sebesar 16,384 token gambar untuk setiap gambar yang diminta, ditambah harga per gambar model jika ada.
+
+Permintaan tanpa batas output mendapat batas 8,192 token (`max_completion_tokens` untuk Chat Completions,
+`max_output_tokens` untuk Responses). Atur batas Anda sendiri untuk jawaban yang lebih panjang; jumlah yang ditahan
+bertambah sesuai batas itu. Batas output model Grok tidak mencakup penalarannya, jadi batch Grok menahan empat kali
+lipat batas output setiap permintaan.
+
+Jumlah yang ditahan adalah perkiraan: saat batch berakhir, setiap hasil ditagihkan sesuai penggunaan aktualnya, yang
+bisa lebih atau kurang dari yang ditahan.
+
+- Batch yang tidak dapat ditanggung saldo Anda, atau batas kredit bayar nanti Anda, mengembalikan `402` beserta
+  perkiraan biaya dan jumlah yang tersedia.
+- [Anggaran](/console/budgets) harus memiliki ruang untuk perkiraan tersebut saat Anda mengirim.
+- Saat batch berakhir, jumlah yang ditahan dilepas dan setiap hasil ditagihkan sesuai penggunaan aktualnya.
+
+Setiap hasil yang ditagihkan muncul di **Logs › Requests** dengan ID permintaan `<batch id>/<custom_id>`, seperti
+`batch_01KBX9Q8H6T2M4N7P3R5S8V0WZ/greeting`.
+
+## Batas
+
+| Batas                      | Nilai                                   | Jika melewati |
+| -------------------------- | --------------------------------------- | ------------- |
+| Permintaan per batch       | 50,000                                  | `400`         |
+| Ukuran batch               | 64 MiB                                  | `413`         |
+| Batch terbuka per ruang kerja | 10                                   | `429`         |
+| `custom_id`                | 1 hingga 64 karakter, unik dalam batch | `400`         |
+| Waktu hingga selesai       | 24 jam                                  | `expired`     |
+
+Batch tidak tersedia untuk:
+
+- **Model pada kunci penyedia Anda sendiri.** Batch hanya berjalan pada model OpenCode, jadi model yang Anda pakai
+  melalui [kunci penyedia](/console/providers) tidak dapat diproses dalam batch dan mengembalikan `400`.
+- **Ruang kerja dengan kewajiban kepatuhan**, seperti HIPAA. Ini mengembalikan `403`, karena penyedia menyimpan
+  permintaan dan hasil batch hingga sekitar 30 hari, di luar zero data retention dan BAA.
+
+## Retensi data
+
+OpenCode tidak menyimpan permintaan atau hasil batch. Penyedia yang menjalankan batch menyimpannya, dan OpenCode
+membacanya dari penyedia tersebut setiap kali Anda meminta.
+
+| Penyedia  | Menyimpan batch selama |
+| --------- | ---------------------- |
+| Anthropic | 29 hari                |
+| OpenAI    | Sekitar 30 hari        |
+| xAI       | Sekitar 30 hari        |
+| Gemini    | Sekitar 30 hari        |
+
+- Batch tidak pernah menerapkan zero data retention di penyedia, bahkan untuk model yang permintaan regulernya
+  menerapkannya.
+- [Menghapus batch](#delete-a-batch) menghapus salinan penyedia. xAI menyimpan batch hingga kedaluwarsa.
+
+## Kesalahan
+
+Kesalahan mengembalikan `{ "error": { "code", "message" } }`, dan pesannya menyebut bidang yang salah.
+
+```json
+{ "error": { "code": 400, "message": "requests[3].custom_id must be a string of 1 to 64 characters." } }
+```
+
+| Status | Arti                                                                                                 |
+| ------ | ---------------------------------------------------------------------------------------------------- |
+| `400`  | Bidang tidak valid, `custom_id` duplikat, model yang tidak dapat diproses dalam batch, atau model pada kunci penyedia. |
+| `401`  | Tidak ada kredensial, atau kunci kedaluwarsa atau dicabut.                                           |
+| `402`  | Saldo atau batas kredit tidak dapat menanggung perkiraan batch.                                      |
+| `403`  | Ruang kerja memiliki kewajiban kepatuhan, atau izin kunci tidak mengizinkan pemanggilan model.      |
+| `404`  | Tidak ada batch dengan ID tersebut di ruang kerja.                                                   |
+| `409`  | Hasil belum siap, batch sudah berakhir (batalkan), atau masih berjalan (hapus).                      |
+| `413`  | Batch melebihi 64 MiB.                                                                               |
+| `429`  | Ruang kerja sudah memiliki 10 batch terbuka.                                                         |
+| `502`  | Penyedia menolak atau tidak dapat menerima batch.                                                    |

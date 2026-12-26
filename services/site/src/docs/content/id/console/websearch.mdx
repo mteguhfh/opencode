@@ -1,0 +1,193 @@
+---
+title: "Pencarian web Console"
+description: "Pencarian web terkelola untuk OpenCode dan kode Anda sendiri melalui Console."
+---
+
+Console menyediakan pencarian web terkelola, **OpenCode Web Search**, untuk pengguna OpenCode yang terhubung dan untuk kode Anda sendiri melalui
+[HTTP](#http-api). Anggota tidak memerlukan kunci penyedia pencarian terpisah.
+
+Setiap pencarian yang berhasil berbiaya **$0.01** dan dihitung ke saldo ruang kerja serta batas belanja.
+
+## Aktifkan
+
+OpenCode Web Search aktif secara bawaan. Ruang kerja yang memiliki atau pernah memiliki langganan [Go](/console/go) dimulai
+dengan fitur ini nonaktif.
+
+Pemilik dan admin ruang kerja dapat mengaktifkan atau menonaktifkannya kapan saja:
+
+1. Masuk ke [Console](https://opencode.ai/console) sebagai pemilik atau admin ruang kerja.
+2. Buka **Settings › Workspace** dan alihkan **OpenCode Web Search** aktif atau nonaktif di bawah **General**.
+
+Setiap anggota lalu menghubungkan OpenCode ke ruang kerja dengan `/connect`.
+
+```text
+/connect
+```
+
+Konfigurasi ruang kerja memilih **OpenCode Web Search** sebagai penyedia bawaan. Anggota tidak perlu mengatur
+`websearch.provider` atau menambahkan kunci API penyedia. Anggota yang mengatur `websearch.provider` sendiri tetap
+memakai pilihan tersebut.
+
+## Pencarian
+
+Minta informasi terkini kepada OpenCode di prompt. Pencarian berjalan dari OpenCode, bukan dari halaman interaktif di
+Console.
+
+```text
+Find the latest Bun release and summarize the changes with source links.
+```
+
+Penyedia terkelola mencari di web publik dan mengembalikan hingga delapan hasil. OpenCode memakai hasil tersebut untuk menjawab
+prompt dan mengutip sumber.
+
+Lihat [panduan pencarian web](/websearch) untuk mengonfigurasi izin atau menonaktifkan alat.
+
+## HTTP API
+
+`POST https://opencode.ai/console/api/websearch` menjalankan satu pencarian dari kode Anda sendiri, dengan penyedia, harga, dan
+batas yang sama seperti OpenCode.
+
+```bash
+curl --fail-with-body "https://opencode.ai/console/api/websearch" \
+  --header "Authorization: Bearer oc_sk_..." \
+  --header "Content-Type: application/json" \
+  --data '{"query": "latest Bun release notes"}'
+```
+
+API ini hanya mencari. Tidak ada endpoint untuk mengambil halaman, jadi unduh `url` hasil sendiri jika Anda memerlukan lebih
+dari bagian yang dikembalikan.
+
+### Autentikasi
+
+Kirim [kunci API pribadi](/console/api#personal-api-keys) atau [kunci akun layanan](/console/api#service-accounts) sebagai
+bearer token. Pencarian menagih ruang kerja tempat kunci dibuat dan dihitung ke
+[anggaran](/console/budgets) anggota atau akun layanan yang diwakilinya.
+
+```text
+Authorization: Bearer oc_sk_...
+```
+
+Kunci memerlukan **Models › Request**. Kunci dengan **Models only** atau **Full access** memilikinya. Kunci **Read only** tidak dapat
+mencari dan mengembalikan `403`. Kunci **Custom** memerlukan:
+
+```text
+Permissions: Custom
+Models:      Request
+```
+
+### Permintaan
+
+Kirim body JSON berisi kueri.
+
+```json
+{ "query": "latest Bun release notes" }
+```
+
+| Field        | Wajib    | Nilai                                                         |
+| ------------ | -------- | ------------------------------------------------------------- |
+| `query`      | Ya       | 1 hingga 500 karakter, tanpa spasi di awal atau akhir.        |
+| `providerID` | Tidak    | `opencode`, satu-satunya penyedia. Nilai lain mengembalikan `400`. |
+
+- Field lain, body lebih dari 4 KB, atau kueri yang melanggar aturan ini mengembalikan `400`.
+- Kueri dikirim ke pencarian web publik, jadi jangan sertakan rahasia dan kode privat.
+
+### Respons
+
+Pencarian yang berhasil mengembalikan `200` dengan hingga delapan hasil. Daftarnya dapat kosong.
+
+```json
+{
+  "providerID": "opencode",
+  "results": [
+    {
+      "url": "https://bun.sh/blog/bun-v1.3",
+      "title": "Bun v1.3",
+      "content": "Bun v1.3 adds ...",
+      "time": { "published": 1760054400000 }
+    }
+  ]
+}
+```
+
+| Field                      | Arti                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------ |
+| `providerID`               | Selalu `opencode`.                                                                         |
+| `results[].url`            | URL HTTPS halaman.                                                                         |
+| `results[].title`          | Judul halaman. Bisa tidak ada.                                                             |
+| `results[].content`        | Bagian halaman yang paling cocok dengan kueri, hingga 16.000 karakter. Bisa tidak ada.     |
+| `results[].time.published` | Waktu halaman diterbitkan, dalam milidetik sejak epoch Unix. Tidak ada jika tidak diketahui. |
+
+### Periksa ketersediaan
+
+`GET https://opencode.ai/console/api/websearch/provider` menampilkan penyedia tanpa menjalankan pencarian atau menagih
+apa pun. Endpoint ini mengembalikan `404` jika pencarian web nonaktif untuk ruang kerja. Kunci **Read only** dapat memanggilnya.
+
+```bash
+curl --fail-with-body "https://opencode.ai/console/api/websearch/provider" \
+  --header "Authorization: Bearer oc_sk_..."
+```
+
+```json
+[{ "id": "opencode", "name": "OpenCode Web Search" }]
+```
+
+### Gunakan sebagai alat
+
+Untuk memberi pencarian web ke model apa pun, definisikan alat fungsi biasa bernama `web_search` yang menerima `query`. Saat model
+memanggilnya, kirim kueri ke endpoint ini dan kembalikan hasilnya sebagai hasil alat.
+
+```json
+{
+  "name": "web_search",
+  "description": "Search the public web. Returns up to 8 results, each with a URL, title, and matching passages.",
+  "parameters": {
+    "type": "object",
+    "properties": { "query": { "type": "string", "minLength": 1, "maxLength": 500 } },
+    "required": ["query"]
+  }
+}
+```
+
+```ts
+async function webSearch(query: string) {
+  const response = await fetch("https://opencode.ai/console/api/websearch", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.OPENCODE_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ query: query.trim() }),
+  })
+  if (!response.ok) return { error: `Web search failed with status ${response.status}` }
+  return (await response.json()).results
+}
+```
+
+### Batas
+
+- Setiap ruang kerja dapat menjalankan hingga 5 pencarian per detik, dibagi oleh semua anggota dan kuncinya.
+- Di atas batas, atau saat layanan sibuk, pencarian mengembalikan `429` dengan header `Retry-After` dalam detik.
+- Console tidak pernah mencoba ulang pencarian untuk Anda. Setiap permintaan yang Anda coba ulang adalah pencarian baru.
+
+### Error
+
+| Status | Arti                                                                                                                                                                           |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | Body tidak valid. Lihat [Permintaan](#request).                                                                                                                                    |
+| `401`  | Tidak ada kredensial, atau kunci kedaluwarsa maupun dicabut.                                                                                                                       |
+| `402`  | Ruang kerja tidak dapat membayar pencarian. Saldo atau kredit mungkin habis, anggaran terlampaui, atau ada faktur yang lewat jatuh tempo. Respons tidak menyebut penyebabnya, jadi periksa penagihan di Console. |
+| `403`  | Kunci tidak memiliki **Models › Request**.                                                                                                                                        |
+| `404`  | Pencarian web nonaktif untuk ruang kerja, atau aturan ruang kerja tidak mengizinkannya untuk anggota atau akun layanan kunci tersebut.                                             |
+| `429`  | Melebihi batas laju. Coba ulang setelah jumlah detik di header `Retry-After`.                                                                                                      |
+| `451`  | Pencarian web tidak tersedia di wilayah Anda.                                                                                                                                     |
+| `503`  | Penyedia pencarian sementara tidak tersedia. Coba lagi nanti, setelah jumlah detik di header `Retry-After` bila ada.                                                              |
+
+## Penagihan
+
+Console menagih **$0.01** setelah pencarian mengembalikan kumpulan hasil yang valid. Pencarian yang gagal dan terkena batas laju tidak ditagih.
+Lewat HTTP, hanya respons `200` yang ditagih, dan setiap percobaan ulang yang Anda kirim ditagih sebagai pencarian baru.
+
+Buka **Usage › My usage** (atau **Usage** jika muncul sendiri) untuk melihat biaya pencarian web secara terpisah dari penggunaan model.
+Anggaran semua belanja mencakup pencarian web. [API ekspor penggunaan](/console/api/usage-export) hanya mencakup penggunaan model.
+
+## Privasi
+
+Pencarian web terkelola memiliki retensi data nol. Console dan penyedia pencarian terkelolanya memproses setiap kueri dan hasilnya
+tanpa menyimpan isinya.

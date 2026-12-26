@@ -1,0 +1,64 @@
+---
+title: "Hermes"
+description: "Gunakan model Console dan Go dari Hermes Agent."
+---
+
+[Hermes Agent](https://hermes-agent.nousresearch.com) menyertakan penyedia OpenCode untuk bayar sesuai pemakaian dan Go. Ia memilih
+API yang tepat untuk setiap model berbayar atau Go. Model chat tingkat gratis memerlukan OpenCode dan mengembalikan HTTP `403` dari Hermes.
+
+<Callout>
+  [Console CLI](/console/harnesses#console-cli) menyiapkan Hermes dengan satu perintah, termasuk kebijakan ruang kerja,
+  server MCP, keahlian, dan instruksi. Diperlukan Hermes v0.22.6 atau lebih baru. Jalankan `npx @opencode/console setup hermes`, lalu
+  `hermes gateway restart`. Langkah di bawah menyiapkannya secara manual.
+</Callout>
+
+| Penyedia       | Paket          | Variabel kunci         |
+| -------------- | ------------- | ---------------------- |
+| `opencode-zen` | Bayar sesuai pemakaian | `OPENCODE_ZEN_API_KEY` |
+| `opencode-go`  | Go            | `OPENCODE_GO_API_KEY`  |
+
+## Konfigurasi
+
+Jalankan penyiapan model lalu pilih **OpenCode Zen** untuk bayar sesuai pemakaian atau **OpenCode Go** untuk Go.
+
+```bash
+hermes model
+```
+
+Tempel [kunci API pribadi](/console/harnesses#get-an-api-key), lalu pilih model. Hermes menyimpan
+kunci ke `~/.hermes/.env` dan pilihan ke `~/.hermes/config.yaml`.
+
+```yaml title="~/.hermes/config.yaml"
+model:
+  provider: opencode-go
+  default: kimi-k3
+```
+
+<Callout>Go memerlukan ID sesi di setiap permintaan. Hermes v0.21.6 dan yang lebih baru mengirimkannya secara otomatis.</Callout>
+
+## Model
+
+Gunakan ID model dari tabel [Console](/console/models#endpoints) atau [Go](/console/go#endpoints) tanpa prefiks.
+Ganti model dalam sesi dengan `/model`, atau pilih satu model untuk sekali jalan.
+
+```bash
+hermes chat --provider opencode-zen --model claude-sonnet-5-5
+```
+
+## Console MCP
+
+Tambahkan server [Console MCP](/console/harnesses#console-mcp) dengan OAuth, lalu masuk dari browser.
+
+```bash
+hermes mcp add opencode-console --url https://opencode.ai/console/mcp --auth oauth
+hermes mcp login opencode-console
+```
+
+Atau tambahkan ke `~/.hermes/config.yaml` dan jalankan `/reload mcp` di sesi.
+
+```yaml title="~/.hermes/config.yaml"
+mcp_servers:
+  opencode-console:
+    url: https://opencode.ai/console/mcp
+    auth: oauth
+```

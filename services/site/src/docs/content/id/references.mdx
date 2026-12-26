@@ -1,0 +1,289 @@
+---
+title: "Referensi"
+description: "Berikan akses bernama kepada OpenCode ke direktori lokal dan repositori Git di luar proyek saat ini, lalu lampirkan ke prompt."
+---
+
+Referensi memberikan akses bernama kepada OpenCode ke direktori di luar proyek saat ini.
+Tambahkan satu di `opencode.json` atau `opencode.jsonc`, lalu lampirkan aliasnya di
+klien Anda saat diperlukan.
+
+```jsonc title="opencode.jsonc"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "references": {
+    "docs": {
+      "path": "../product-docs",
+      "description": "Use for product behavior and terminology",
+    },
+  },
+}
+```
+
+Setelah melampirkan `docs`, minta agen memeriksa jalur yang relevan:
+
+```text
+Read the attached docs reference and summarize api/authentication.md.
+```
+
+Gunakan referensi untuk dokumentasi, pustaka bersama, contoh, atau sumber dari
+repositori lain.
+
+## Lokal
+
+Gunakan `path` untuk direktori lokal:
+
+```jsonc
+{
+  "references": {
+    "design-system": {
+      "path": "../design-system",
+      "description": "Use when working with components or design tokens",
+    },
+  },
+}
+```
+
+Jalur berperilaku sebagai berikut:
+
+- Jalur relatif diselesaikan dari direktori yang berisi berkas konfigurasi.
+- Jalur absolut didukung.
+- Jalur relatif terhadap home seperti `~/docs` didukung.
+
+Gunakan singkatan string saat tidak ada bidang lain yang diperlukan:
+
+```jsonc
+{
+  "references": {
+    "docs": "../docs",
+    "shared": "~/work/shared",
+  },
+}
+```
+
+<Callout type="note">
+  String singkatan hanyalah jalur lokal bila diawali `.`, `/`, atau `~`. Gunakan `./docs`, bukan `docs`; nilai `docs`
+  saja ditafsirkan sebagai repositori Git.
+</Callout>
+
+## Git
+
+Gunakan `repository` untuk repositori Git jarak jauh:
+
+```jsonc
+{
+  "references": {
+    "effect": {
+      "repository": "Effect-TS/effect",
+      "branch": "main",
+    },
+    "internal-sdk": {
+      "repository": "git@gitlab.example.com:platform/sdk.git",
+      "branch": "release/v2",
+    },
+  },
+}
+```
+
+Formulir jarak jauh yang didukung meliputi:
+
+- Singkatan GitHub `owner/repo`
+- URL Git
+- Formulir host/path
+- Remote gaya SCP
+
+Repositori `file:` lokal tidak didukung.
+
+Gunakan singkatan string untuk mengikuti cabang default remote:
+
+```jsonc
+{
+  "references": {
+    "effect": "Effect-TS/effect",
+    "sdk": "gitlab.com/platform/sdk",
+  },
+}
+```
+
+Tanpa `branch`, OpenCode melakukan checkout dan menyegarkan cabang default remote.
+Nama cabang dapat berisi huruf, angka, `/`, `_`, `.`, dan `-`, tetapi tidak dapat
+diawali `-` atau berisi `..`.
+
+```jsonc
+{
+  "references": {
+    "sdk": {
+      "repository": "example/sdk",
+      "branch": "release/v2.1",
+    },
+  },
+}
+```
+
+## Penyimpanan
+
+OpenCode menormalkan setiap remote dan menyimpan satu checkout per remote dan cabang
+di bawah direktori data globalnya. Tanpa cabang eksplisit, jalurnya memakai bentuk ini:
+
+```text
+opencode/repos/<host>/<repository-path>
+```
+
+Pada instalasi Linux yang umum, `Effect-TS/effect` disimpan di:
+
+```text
+~/.local/share/opencode/repos/github.com/Effect-TS/effect
+```
+
+Cabang eksplisit menambahkan sufiks `@<branch>` yang dikodekan:
+
+```text
+~/.local/share/opencode/repos/github.com/Effect-TS/effect@main
+```
+
+## Penyegaran
+
+Repositori yang hilang dikloning secara asinkron. Checkout yang ada diperiksa
+di latar belakang saat referensi dimuat atau dimuat ulang dan setelah prompt pengguna baru
+diterima di lokasinya.
+
+```text
+Prompt admitted → refresh check starts in background → agent continues
+```
+
+Sebuah checkout memenuhi syarat bila percobaan penyegaran terakhirnya setidaknya 24 jam yang lalu,
+atau bila belum ada percobaan yang tercatat. Penyegaran mengambil dan mengatur ulang ke
+cabang yang dikonfigurasi atau cabang default remote.
+
+```text
+Last attempt: 25 hours ago → eligible
+Last attempt: 2 hours ago  → skipped
+```
+
+Perilaku penyegaran mengikuti aturan berikut:
+
+- Stempel waktu bertahan melewati mulai ulang layanan.
+- Lokasi yang memakai checkout yang sama berbagi stempel waktunya.
+- Percobaan yang gagal dicatat di log dan tetap tunduk pada batas 24 jam.
+- Tidak ada polling berkala saat lokasi tidak digunakan.
+- Kegagalan kloning atau penyegaran tidak menghentikan referensi lain dimuat.
+
+Prompt tidak menunggu kloning atau penyegaran. Lampiran dapat berisi konten yang lebih lama
+meskipun pembacaan alat berikutnya melihat checkout yang diperbarui, dan referensi baru
+dapat muncul sebelum checkout-nya siap.
+
+```text
+Attachment created → cached content
+Background refresh completes → later tool read sees newer content
+```
+
+<Callout type="warning">
+  Checkout yang di-cache dibagikan dan dapat diperbarui saat agen menggunakannya. Hindari menyunting checkout yang di-cache karena
+  penyegaran mengatur ulangnya.
+</Callout>
+
+## Panduan
+
+`description` memberi tahu agen kapan sebuah referensi relevan. Referensi dengan
+deskripsi muncul di instruksi agen bersama alias dan jalur yang telah diselesaikan.
+
+```jsonc
+{
+  "references": {
+    "docs": {
+      "path": "../docs",
+      "description": "Use for product behavior and terminology",
+    },
+  },
+}
+```
+
+Referensi tanpa deskripsi tetap tersedia bagi klien tetapi tidak
+diiklankan secara otomatis.
+
+```jsonc
+{
+  "references": {
+    "archive": {
+      "path": "../archive",
+    },
+  },
+}
+```
+
+## Visibilitas
+
+Atur `hidden` ke `true` untuk menghapus referensi dari pemilih klien interaktif:
+
+```jsonc
+{
+  "references": {
+    "internal": {
+      "path": "../internal",
+      "description": "Use for internal service behavior",
+      "hidden": true,
+    },
+  },
+}
+```
+
+`hidden` hanya memengaruhi visibilitas interaktif. Referensi tetap ada di
+API referensi dan, bila memiliki deskripsi, di instruksi agen.
+
+## Penggunaan
+
+Klien melampirkan referensi berdasarkan alias akarnya. Lampiran berisi
+daftar non-rekursif dari berkas dan direktori langsung di akar.
+
+```text
+Attached alias: docs
+Ask: Inspect docs/guides/deployment.md and explain the deployment steps.
+```
+
+Minta agen memeriksa jalur tertentu saat Anda memerlukan konten di bawah akar.
+
+## Izin
+
+Referensi tidak memberikan izin alat tambahan. Akses di luar lokasi aktif
+tetap mengikuti aturan alat normal dan izin `external_directory`; penyuntingan juga memerlukan izin edit yang berlaku.
+
+```text
+Read ../product-docs/api.md
+```
+
+Permintaan berhasil hanya bila izin aktif mengizinkan pembacaan eksternal tersebut.
+
+## Bidang
+
+| Bidang        | Lokal    | Git      | Deskripsi                                     |
+| ------------- | -------- | -------- | --------------------------------------------- |
+| `path`        | Wajib    | Tidak    | Jalur direktori lokal                         |
+| `repository`  | Tidak    | Wajib    | Repositori Git jarak jauh                     |
+| `branch`      | Tidak    | Opsional | Cabang untuk diambil dan di-checkout          |
+| `description` | Opsional | Opsional | Panduan yang menjelaskan kapan agen harus menggunakannya |
+| `hidden`      | Opsional | Opsional | Sembunyikan dari pemilih klien interaktif     |
+
+Entri Git yang lengkap dapat memakai setiap bidang yang kompatibel dengan Git:
+
+```jsonc
+{
+  "references": {
+    "sdk": {
+      "repository": "example/sdk",
+      "branch": "main",
+      "description": "Use for SDK implementation details",
+      "hidden": false,
+    },
+  },
+}
+```
+
+## Alias
+
+Alias tidak boleh kosong atau berisi `/`, `\`, spasi, backtick, atau
+koma.
+
+```text
+Valid:   docs
+Invalid: product docs
+Invalid: docs/api
+```

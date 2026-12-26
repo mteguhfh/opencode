@@ -1,0 +1,623 @@
+---
+title: "API Images"
+description: "Buat dan edit gambar melalui inferensi Console dengan model OpenAI, Google, xAI, MiniMax, dan OpenRouter."
+---
+
+Console melayani model gambar pada API gambar asli masing-masing penyedia. Pembuatan gambar bukan job. Secara bawaan sebuah permintaan gambar
+mengembalikan satu respons JSON dengan byte gambar base64. OpenAI dapat mengalirkan dengan `stream: true`, dan Google dapat mengalirkan
+dengan `:streamGenerateContent`; keduanya selesai dalam respons yang sama. Pembuatan video adalah job, jadi mulailah dengan
+[API Videos](/console/api/videos) saat keluarannya berupa video.
+
+```bash
+curl https://opencode.ai/inference/openai/v1/images/generations \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-image-2.5-sunburst",
+    "prompt": "A red lighthouse on a rock at sunrise",
+    "size": "1024x1024"
+  }'
+```
+
+## Autentikasi
+
+Kirim [kunci API pribadi](/console/api#personal-api-keys) atau [kunci akun layanan](/console/api#service-accounts) sebagai
+token bearer. Model gambar adalah model OpenCode Models berbayar dan menagih saldo ruang kerja. Langganan Go atau tingkat gratis
+tidak mencakupnya.
+
+```text
+Authorization: Bearer oc_sk_...
+```
+
+Google menerima header `x-goog-api-key` miliknya sebagai alternatif. Contoh di halaman ini memakai header bearer untuk
+setiap penyedia.
+
+## Model dan endpoint
+
+[Katalog model](/console/models#image-models) mencantumkan model gambar saat ini dan harganya. Setiap model melayani satu keluarga API
+asli.
+
+| Keluarga        | Model                                           | Endpoint                                                       |
+| ------------- | ------------------------------------------------ | -------------------------------------------------------------- |
+| OpenAI Images | `gpt-image-2.5-sunburst`                         | `POST /inference/openai/v1/images/generations` dan `/edits`    |
+| Google Gemini | `gemini-nano-banana-2.1`, `gemini-nano-banana-3` | `POST /inference/google/v1beta/models/<model>:generateContent` |
+| xAI Images    | `grok-imagine-image-2.0`                         | `POST /inference/xai/v1/images/generations` dan `/edits`       |
+| MiniMax Images | `minimax-h3-image`                              | `POST /inference/minimax/v1/images/generations` dan `/edits`   |
+| OpenRouter    | `seedream-5.5`                                   | `POST /inference/openrouter/api/v1/images`                     |
+
+Setiap jalur dimulai dengan `https://opencode.ai`. Ambil [daftar model langsung](/console/api/models#inference-model-lists).
+
+## Alirkan respons
+
+OpenAI, Google, dan MiniMax dapat mengalirkan respons gambar sebagai Server-Sent Events. Gambar akhir tetap ditagih sekali,
+dan pratinjau parsial OpenAI tidak ditagih.
+
+Untuk OpenAI, setel `stream: true` dan secara opsional `partial_images` dari 0 hingga 3. Setiap event membawa byte base64, dan
+event selesai membawa penggunaan.
+
+```bash
+curl -X POST "https://opencode.ai/inference/openai/v1/images/generations" \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-image-2.5-sunburst",
+    "prompt": "A paper plane over a blue field",
+    "stream": true,
+    "partial_images": 1
+  }'
+```
+
+```text
+event: image_generation.partial_image
+data: {"type":"image_generation.partial_image","partial_image_index":0,"b64_json":"..."}
+
+event: image_generation.completed
+data: {"type":"image_generation.completed","b64_json":"...","output_format":"png","usage":{"input_tokens":20,"output_tokens":10,"total_tokens":30,"cost":1.00046,"opencode":{"billing_source":"balance","list_cost":1.00046,"tokens":{"input":20,"output":10,"reasoning":0,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0}}}}
+```
+
+Edit mengalirkan `image_edit.partial_image` dan `image_edit.completed` sebagai gantinya.
+
+Untuk Google, panggil `:streamGenerateContent` pada jalur model. Console menjawab baris `data:` SSE dengan potongan kandidat
+asli. Baca data inline dan `usageMetadata` akhir.
+
+```bash
+curl -X POST "https://opencode.ai/inference/google/v1beta/models/gemini-nano-banana-3:streamGenerateContent" \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "contents": [{ "role": "user", "parts": [{ "text": "A paper-plane icon on a blue background" }] }],
+    "generationConfig": { "responseModalities": ["IMAGE"] }
+  }'
+```
+
+```text
+data: {"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"..."}}]}}]}
+data: {"candidates":[{"finishReason":"STOP","content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"..."}}]}}]}
+data: {"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":1667,"totalTokenCount":1674,"candidatesTokensDetails":[{"modality":"IMAGE","tokenCount":1667}],"cost":0.0500205,"opencode":{"billing_source":"balance","list_cost":0.0500205,"tokens":{"input":7,"output":1667,"reasoning":0,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0}}}}
+```
+
+Event selesai atau potongan Google akhir juga membawa field penagihan yang dijelaskan di [Penagihan](#billing). `inlineData.mimeType`
+pada potongan gambar adalah format keluarannya.
+
+Untuk MiniMax, setel `stream: true` dengan `response_format: "url"`. Setiap gambar yang selesai tiba sebagai
+event `image_generation.partial_succeeded` (atau `image_edit.partial_succeeded` untuk edit) dengan `image_index` dan
+`url`. Gambar yang gagal tiba sebagai `*.partial_failed`, dan event `*.completed` akhir membawa `usage`. Permintaan dengan
+`stream: true` dan `response_format: "b64_json"` ditolak.
+
+```bash
+curl -X POST "https://opencode.ai/inference/minimax/v1/images/generations" \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "minimax-h3-image",
+    "prompt": "A paper-plane icon on a blue background",
+    "stream": true,
+    "response_format": "url"
+  }'
+```
+
+```text
+event: image_generation.partial_succeeded
+data: {"type":"image_generation.partial_succeeded","image_index":0,"url":"https://example.com/h3-image/output-0.jpg","size":"2720x1536","output_format":"jpeg"}
+
+event: image_generation.completed
+data: {"type":"image_generation.completed","request_id":"021792308678142a2c883cf675b9804d","usage":{"generated_images":1,"total_tokens":3000,"input_tokens":1000,"output_tokens":2000,"input_tokens_details":{"text_tokens":1000,"image_tokens":0},"output_tokens_details":{"image_tokens":2000},"cost":0.0099,"opencode":{"billing_source":"balance","list_cost":0.0099,"tokens":{"input":1000,"output":2000,"reasoning":0,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0}}}}
+```
+
+## OpenAI Images
+
+Model gambar OpenAI mengembalikan byte `b64_json`. Console tidak pernah mengembalikan URL gambar, jadi baca `data[].b64_json` dan dekode
+dengan format yang dilaporkan gambar.
+
+### Buat gambar OpenAI
+
+```bash
+curl -X POST "https://opencode.ai/inference/openai/v1/images/generations" \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-image-2.5-sunburst",
+    "prompt": "A flat illustration of a paper plane over a blue field",
+    "size": "1024x1024",
+    "quality": "medium",
+    "output_format": "png"
+  }'
+```
+
+| Field                | Wajib | Nilai                                                                     |
+| -------------------- | -------- | ------------------------------------------------------------------------- |
+| `model`              | Ya      | Model gambar OpenAI dari katalog, misalnya `gpt-image-2.5-sunburst`. |
+| `prompt`             | Ya      | Deskripsi gambar yang tidak kosong.                                     |
+| `n`                  | Tidak       | Bilangan bulat positif. Model OpenAI umumnya mengembalikan satu gambar per permintaan.  |
+| `size`               | Tidak       | `auto` atau `WIDTHxHEIGHT` persis seperti `1024x1024`.                    |
+| `quality`            | Tidak       | `auto`, `low`, `medium`, atau `high`.                                       |
+| `background`         | Tidak       | `auto`, `opaque`, atau `transparent`.                                       |
+| `output_format`      | Tidak       | `png`, `jpeg`, atau `webp`.                                                 |
+| `output_compression` | Tidak       | Tingkat kompresi untuk format keluaran yang dipilih.                       |
+| `moderation`         | Tidak       | `auto` atau `low`.                                                          |
+
+`response_format` bersifat opsional dan hanya menerima `"b64_json"`. Permintaan `"url"` ditolak.
+
+```json
+{
+  "created": 1796921949,
+  "size": "1024x1024",
+  "output_format": "png",
+  "data": [{ "b64_json": "iVBORw0KGgo..." }],
+  "usage": {
+    "input_tokens": 12,
+    "output_tokens": 4160,
+    "total_tokens": 4172,
+    "cost": 1.124896,
+    "opencode": {
+      "billing_source": "balance",
+      "list_cost": 1.124896,
+      "tokens": {
+        "input": 12,
+        "output": 4160,
+        "reasoning": 0,
+        "cache_read": 0,
+        "cache_write_5m": 0,
+        "cache_write_1h": 0
+      }
+    }
+  }
+}
+```
+
+Respons melaporkan ukuran dan format yang dirender, yang dapat berbeda dari permintaan saat `auto` memberi
+nilai bawaan.
+
+### Edit gambar OpenAI
+
+Edit mengunggah gambar sumber sebagai multipart form data. Kirim 1 hingga 16 referensi di `image[]`, dengan paling banyak satu mask
+PNG opsional di `mask`.
+
+```bash
+curl -X POST "https://opencode.ai/inference/openai/v1/images/edits" \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -F model=gpt-image-2.5-sunburst \
+  -F "image[]=@living-room.png" \
+  -F "mask=@window-mask.png" \
+  -F prompt="Replace the window with a view of the sea" \
+  -F size=1024x1024
+```
+
+Setiap referensi harus PNG, JPEG, atau WebP. Seluruh permintaan multipart, termasuk overhead, harus paling besar 20 MiB. Mask
+harus berupa PNG di bawah 4 MiB dan memerlukan sedikitnya satu gambar referensi. Responsnya adalah body JSON yang sama dengan pembuatan.
+
+## Google Gemini
+
+Model gambar Google memakai permintaan dan respons `generateContent` asli Gemini. Console mengirim body asli ke Google
+dan mengembalikan kandidat asli, dengan bagian gambar base64 inline.
+
+### Buat gambar Gemini
+
+```bash
+curl -X POST "https://opencode.ai/inference/google/v1beta/models/gemini-nano-banana-3:generateContent" \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "contents": [{ "role": "user", "parts": [{ "text": "A paper-plane icon on a blue background" }] }],
+    "generationConfig": {
+      "responseModalities": ["IMAGE"],
+      "imageConfig": { "aspectRatio": "16:9", "imageSize": "2K" }
+    }
+  }'
+```
+
+| Field                                           | Wajib | Nilai                                                              |
+| ----------------------------------------------- | -------- | ------------------------------------------------------------------ |
+| `contents`                                      | Ya      | Array objek konten Gemini yang tidak kosong.                       |
+| `contents[].parts[].text`                       | Ya      | Teks prompt.                                                   |
+| `generationConfig.responseModalities`           | Tidak       | Sertakan `"IMAGE"` agar model mengembalikan gambar.                   |
+| `generationConfig.imageConfig.aspectRatio`      | Tidak       | Rasio seperti `"1:1"`, `"16:9"`, atau `"9:16"`.                    |
+| `generationConfig.imageConfig.imageSize`        | Tidak       | Tingkat ukuran seperti `"1K"` atau `"2K"`.                              |
+| `generationConfig.seed`                         | Tidak       | Seed untuk hasil yang dapat diulang.                                    |
+| `generationConfig.thinkingConfig.thinkingLevel` | Tidak       | `MINIMAL`, `LOW`, `MEDIUM`, atau `HIGH` di model yang mendukungnya. |
+
+Model gambar Gemini biasanya mengembalikan satu gambar per permintaan, tetapi Console menagih setiap gambar yang dikembalikan, jadi baca setiap
+kandidat dan bagian inline yang bukan thought. `n` bukan field Gemini; kirim permintaan lain untuk gambar lain.
+
+```json
+{
+  "candidates": [
+    {
+      "finishReason": "STOP",
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "inlineData": {
+              "mimeType": "image/png",
+              "data": "iVBORw0KGgo..."
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 7,
+    "candidatesTokenCount": 1667,
+    "totalTokenCount": 1674,
+    "candidatesTokensDetails": [{ "modality": "IMAGE", "tokenCount": 1667 }],
+    "cost": 0.0500205,
+    "opencode": {
+      "billing_source": "balance",
+      "list_cost": 0.0500205,
+      "tokens": {
+        "input": 7,
+        "output": 1667,
+        "reasoning": 0,
+        "cache_read": 0,
+        "cache_write_5m": 0,
+        "cache_write_1h": 0
+      }
+    }
+  }
+}
+```
+
+Baca setiap bagian gambar akhir dari `candidates[].content.parts[].inlineData`. Bagian yang ditandai `thought: true` adalah draf
+pratinjau, bukan gambar akhir. Alasan selesai yang bukan `STOP` dapat membawa teks penjelasan tanpa gambar.
+
+### Edit gambar Gemini
+
+Tambahkan gambar sumber sebagai bagian `inlineData` di samping prompt. Datanya adalah base64, bukan data URL. Kirim JSON ini
+dengan POST ke `https://opencode.ai/inference/google/v1beta/models/gemini-nano-banana-3:generateContent` dan header
+bearer yang sama.
+
+```json
+{
+  "contents": [
+    {
+      "role": "user",
+      "parts": [
+        { "text": "Replace the sky with a sunset" },
+        { "inlineData": { "mimeType": "image/png", "data": "iVBORw0KGgo..." } }
+      ]
+    }
+  ],
+  "generationConfig": { "responseModalities": ["IMAGE"] }
+}
+```
+
+Responsnya adalah bentuk kandidat asli yang sama dengan pembuatan.
+
+## xAI Images
+
+Model xAI menjawab JSON dengan baris base64, apa pun format keluaran yang diminta. Console memperbaiki
+`response_format` ke `b64_json`, jadi respons URL tidak tersedia.
+
+### Buat gambar xAI
+
+```bash
+curl -X POST "https://opencode.ai/inference/xai/v1/images/generations" \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "grok-imagine-image-2.0",
+    "prompt": "A red paper lantern above a snowy street",
+    "aspect_ratio": "16:9",
+    "resolution": "2k",
+    "quality": "medium"
+  }'
+```
+
+| Field          | Wajib | Nilai                                                                   |
+| -------------- | -------- | ----------------------------------------------------------------------- |
+| `model`        | Ya      | Model gambar xAI dari katalog.                                    |
+| `prompt`       | Ya      | Deskripsi gambar yang tidak kosong.                                   |
+| `n`            | Tidak       | 1 hingga 10 gambar.                                                         |
+| `aspect_ratio` | Tidak       | Rasio xAI seperti `"1:1"`, `"16:9"`, `"9:16"`, `"3:2"`, atau `"auto"`. |
+| `resolution`   | Tidak       | `1k`, `1.5k`, atau `2k`.                                                  |
+| `quality`      | Tidak       | `low`, `medium`, atau `auto`.                                             |
+
+```json
+{
+  "data": [
+    {
+      "b64_json": "iVBORw0KGgo...",
+      "mime_type": "image/png",
+      "respect_moderation": true
+    }
+  ],
+  "usage": {
+    "cost_in_usd_ticks": 800000000,
+    "cost": 0.08,
+    "opencode": {
+      "billing_source": "balance",
+      "list_cost": 0.08,
+      "tokens": { "input": 0, "output": 0, "reasoning": 0, "cache_read": 0, "cache_write_5m": 0, "cache_write_1h": 0 }
+    }
+  }
+}
+```
+
+xAI dapat menahan gambar karena moderasi. Baris yang ditahan memiliki `respect_moderation: false` dan tanpa byte. Hanya baris
+yang dikirim yang ditagih. `cost_in_usd_ticks` adalah metadata tagihan yang dilaporkan xAI sendiri, bukan jumlah yang ditagih Console; field `cost`
+dan `opencode` adalah field penagihan Console.
+
+### Edit gambar xAI
+
+Edit xAI memakai body JSON. Kirim satu referensi di `image` atau beberapa di `images`. Referensi berupa URL HTTPS publik atau
+data URL base64.
+
+```bash
+curl -X POST "https://opencode.ai/inference/xai/v1/images/edits" \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "grok-imagine-image-2.0",
+    "prompt": "Make the room brighter and remove the chair",
+    "image": { "url": "https://cdn.example.com/room.png" },
+    "resolution": "2k"
+  }'
+```
+
+Edit memerlukan 1 hingga 5 gambar referensi. Referensi `file_id` ditolak; kirim URL atau data URL sebagai gantinya. Responsnya
+sama dengan pembuatan.
+
+## MiniMax Images
+
+MiniMax H3 Image memakai API gambar MiniMax dan menjawab dalam bentuk OpenAI Images. Permintaan non-streaming mengembalikan baris JSON
+dengan `url` atau `b64_json`.
+
+### Buat gambar MiniMax
+
+```bash
+curl -X POST "https://opencode.ai/inference/minimax/v1/images/generations" \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "minimax-h3-image",
+    "prompt": "An orange cat lying on a windowsill, warm afternoon light",
+    "size": "2720x1536",
+    "n": 1,
+    "response_format": "url"
+  }'
+```
+
+| Field                     | Wajib | Nilai                                                                                                                                                              |
+| ------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `model`                   | Ya      | `minimax-h3-image`.                                                                                                                                                |
+| `prompt`                  | Ya      | Deskripsi yang tidak kosong, hingga 32,000 karakter.                                                                                                                  |
+| `size`                    | Tidak       | `auto` (bawaan) atau `WIDTHxHEIGHT` persis. Luasnya harus 655,360 hingga 20,000,000 piksel dan rasionya 1:3 hingga 3:1. Jangan digabung dengan `aspect_ratio` atau `area`. |
+| `aspect_ratio`            | Tidak       | `auto` atau `X:Y` dengan setiap sisi 1–300 dan rasio 1:3 hingga 3:1. Pakai saat `size` bernilai `auto` atau dihilangkan.                                                               |
+| `area`                    | Tidak       | `1K`, `2K`, atau `4K` (bawaan). Pakai saat `size` bernilai `auto` atau dihilangkan.                                                                                               |
+| `n`                       | Tidak       | 1 hingga 10 gambar; bawaannya 1.                                                                                                                                     |
+| `output_format`           | Tidak       | `jpeg` (bawaan), `png`, atau `webp`.                                                                                                                                |
+| `response_format`         | Tidak       | `url` (bawaan) atau `b64_json`. `b64_json` tidak dapat mengalir dan memiliki batas luas keluaran total.                                                                          |
+| `stream`                  | Tidak       | `true` untuk mengalirkan hasil sebagai Server-Sent Events; memerlukan `response_format: "url"`.                                                                                 |
+| `disable_prompt_enhanced` | Tidak       | `true` untuk mengirim prompt tanpa perubahan; lalu setel `size` atau `aspect_ratio` yang konkret.                                                                               |
+| `output_compression`      | Tidak       | 0 hingga 100 untuk `jpeg` dan `webp`; bawaannya 95.                                                                                                                    |
+
+Permintaan mengembalikan `200` saat sedikitnya satu gambar berhasil, dengan satu baris `data` per gambar yang diminta. Gambar yang gagal atau
+ditahan hanya memiliki objek `error`, jadi periksa setiap baris. Baris yang berhasil membawa `url` atau `b64_json`, `size`, dan
+`revised_prompt`. Hanya gambar yang berhasil yang ditagih, dan jika semua gambar gagal responsnya adalah error HTTP dengan
+error per gambar di `data`.
+
+```json
+{
+  "created": 1792308678,
+  "output_format": "jpeg",
+  "data": [
+    {
+      "url": "https://example.com/h3-image/output-0.jpg",
+      "size": "2720x1536",
+      "revised_prompt": "Warm afternoon light streams through a wooden window frame onto the sill, where an orange cat lies basking in the sun"
+    }
+  ],
+  "usage": {
+    "generated_images": 1,
+    "total_tokens": 3000,
+    "input_tokens": 1000,
+    "output_tokens": 2000,
+    "input_tokens_details": { "text_tokens": 1000, "image_tokens": 0 },
+    "output_tokens_details": { "image_tokens": 2000 },
+    "cost": 0.0099,
+    "opencode": {
+      "billing_source": "balance",
+      "list_cost": 0.0099,
+      "tokens": { "input": 1000, "output": 2000, "reasoning": 0, "cache_read": 0, "cache_write_5m": 0, "cache_write_1h": 0 }
+    }
+  }
+}
+```
+
+### Edit gambar MiniMax
+
+Kirim 1 hingga 16 gambar referensi berurutan sebagai `images[].image_url`, atau unggah sebagai multipart form data dengan `model`,
+`prompt`, dan berkas `image[]`. Referensi dapat berupa URL HTTPS publik atau URI data `data:image/...;base64,...`.
+Referensi `mm_file://` dan field `file_id` ditolak, dan mask tidak didukung.
+
+```bash
+curl -X POST "https://opencode.ai/inference/minimax/v1/images/edits" \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "minimax-h3-image",
+    "prompt": "Replace the cat with the Shiba Inu and keep the background",
+    "images": [
+      { "image_url": "https://example.com/cat.jpg" },
+      { "image_url": "https://example.com/dog.png" }
+    ],
+    "size": "auto",
+    "response_format": "url"
+  }'
+```
+
+Edit multipart menerima berkas `image` atau `image[]` ditambah field formulir; seluruh permintaan harus paling besar 32 MiB. Responsnya
+sama dengan pembuatan, dan peningkatan prompt selalu aktif untuk edit.
+
+## OpenRouter Images
+
+API gambar OpenRouter membuat gambar Seedream dan mengembalikan baris base64 secara inline. Jalur aslinya adalah `/images` pada
+base URL OpenRouter. Console juga melayani jalur `/images/generations` yang kompatibel dengan OpenAI dengan body yang sama.
+
+### Buat gambar Seedream
+
+```bash
+curl -X POST "https://opencode.ai/inference/openrouter/api/v1/images" \
+  -H "Authorization: Bearer $OPENCODE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "seedream-5.5",
+    "prompt": "A paper-cut mountain range at dusk",
+    "resolution": "2K",
+    "aspect_ratio": "16:9",
+    "output_format": "png"
+  }'
+```
+
+| Field              | Wajib | Nilai                                                                         |
+| ------------------ | -------- | ----------------------------------------------------------------------------- |
+| `model`            | Ya      | `seedream-5.5`.                                                               |
+| `prompt`           | Tidak       | Prompt, atau sedikitnya satu item `input_references`.                            |
+| `input_references` | Tidak       | Hingga 10 item `{ "type": "image_url", "image_url": { "url": "..." } }`.      |
+| `resolution`       | Tidak       | `1K`, `1.5K`, atau `2K`.                                                        |
+| `aspect_ratio`     | Tidak       | Rasio OpenRouter atau Seed seperti `"1:1"`, `"16:9"`, `"9:16"`, atau `"auto"`. |
+| `output_format`    | Tidak       | `png` atau `jpeg`.                                                              |
+| `background`       | Tidak       | `auto`, `transparent`, atau `opaque`.                                           |
+| `n`                | Tidak       | Harus `1`.                                                                  |
+
+```json
+{
+  "created": 1796921949,
+  "data": [{ "b64_json": "iVBORw0KGgo...", "media_type": "image/png" }],
+  "usage": {
+    "prompt_tokens": 12,
+    "completion_tokens": 4096,
+    "total_tokens": 4108,
+    "cost": 0.02,
+    "opencode": {
+      "billing_source": "balance",
+      "list_cost": 0.02,
+      "tokens": {
+        "input": 12,
+        "output": 4096,
+        "reasoning": 0,
+        "cache_read": 0,
+        "cache_write_5m": 0,
+        "cache_write_1h": 0
+      }
+    }
+  }
+}
+```
+
+Gambar referensi adalah edit, jadi kirim sebagai `input_references` pada endpoint yang sama. Kirim JSON ini dengan POST ke
+`https://opencode.ai/inference/openrouter/api/v1/images` dan header bearer yang sama.
+
+```json
+{
+  "model": "seedream-5.5",
+  "prompt": "Put the same chair in a brighter room",
+  "input_references": [{ "type": "image_url", "image_url": { "url": "https://cdn.example.com/chair.png" } }]
+}
+```
+
+### Uraikan gambar Seedream menjadi lapisan
+
+Seedream dapat mengembalikan penguraian lapisan. Ini memerlukan tepat satu referensi input, `n` disetel ke 1 atau dihilangkan, dan
+jumlah `max_images` wajib dari 2 hingga 16. Hilangkan `background`; penguraian lapisan tidak menerimanya. Kirim JSON ini dengan
+POST ke `https://opencode.ai/inference/openrouter/api/v1/images` dan header bearer yang sama.
+
+```json
+{
+  "model": "seedream-5.5",
+  "prompt": "Split the character into reusable layers",
+  "n": 1,
+  "input_references": [{ "type": "image_url", "image_url": { "url": "https://cdn.example.com/character.png" } }],
+  "provider": {
+    "options": {
+      "seed": {
+        "layer_decomposition": true,
+        "layer_decomposition_options": { "max_images": 4 }
+      }
+    }
+  }
+}
+```
+
+Setiap baris yang dikembalikan memiliki `b64_json`, `media_type`, dan objek `layer` dengan `z_index`, `name`, dan `background`.
+`z_index` 0 adalah gambar dasar, dan indeks berikutnya adalah lapisan latar depan. Lapisan juga dapat membawa `bounding_box`,
+`description`, dan `text_recognition` saat penyedia mengembalikannya.
+
+```json
+{
+  "data": [
+    {
+      "b64_json": "iVBORw0KGgo...",
+      "media_type": "image/png",
+      "layer": { "z_index": 0, "name": "background", "background": "opaque" }
+    }
+  ]
+}
+```
+
+Setiap lapisan yang dikembalikan ditagih sebagai satu gambar.
+
+## Penagihan
+
+Model gambar menagih per gambar selesai atau per token gambar. Field penagihan ada di `usage` untuk OpenAI, xAI, MiniMax, dan
+OpenRouter, dan di `usageMetadata` untuk Gemini. `opencode.tokens` mencerminkan jumlah token dalam respons yang sama. OpenAI
+menambahkan biaya per gambar ke biaya token input dan output; contoh xAI melaporkan tanpa jumlah token, jadi penghitungnya
+nol. MiniMax melaporkan token teks input dan token gambar referensi serta token gambar output, yang ditagih dengan tarifnya sendiri di samping
+`generated_images`. Jumlah token dan nominalnya hanya ilustrasi. Lihat [Biaya](/console/api/inference#cost).
+
+## Error
+
+Kredensial yang hilang mengembalikan `401`. OpenAI, xAI, MiniMax, dan OpenRouter memakai envelope error bergaya OpenAI.
+
+```json
+{ "error": { "type": "authentication_error", "message": "A credential is required" } }
+```
+
+Google memakai envelope miliknya sendiri.
+
+```json
+{ "error": { "code": 401, "status": "UNAUTHENTICATED", "message": "A credential is required" } }
+```
+
+| Status | Arti                                                                      |
+| ------ | ---------------------------------------------------------------------------- |
+| `400`  | Body atau opsi tidak valid, atau model tidak mendukung permintaan. |
+| `401`  | Kunci API hilang, tidak valid, atau kedaluwarsa.                                 |
+| `402`  | Saldo ruang kerja tidak dapat menutupi permintaan.                              |
+| `403`  | Kunci atau ruang kerja tidak dapat memakai model, atau kebijakan konten memblokirnya.     |
+| `410`  | Model tidak lagi didukung.                                                     |
+| `413`  | Body permintaan atau unggahan edit terlalu besar.                                |
+| `429`  | Permintaan melebihi batas laju atau batas penggunaan.                                  |
+| `502`  | Penyedia gagal atau tidak mengembalikan gambar yang dapat dipakai.                             |
+| `503`  | Pembuatan gambar sementara tidak tersedia.                                 |
+| `504`  | Permintaan gambar hulu habis waktunya.                                         |
+
+Gambar yang gagal tidak pernah ditagih. Console tidak menyimpan gambar yang dibuat; simpan byte base64 dari respons.
+
+## Terkait
+
+- [Batch API](/console/api/batches#generate-images) membuat gambar dari prompt pada model gambar yang mendukung batch dengan harga batch.
+- [`generate_image`](/tools#image-generate) memakai model gambar dari sesi OpenCode.
+- [API Videos](/console/api/videos) membuat job video asinkron.
